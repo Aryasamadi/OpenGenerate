@@ -226,7 +226,10 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
           const bindings = names.replace(/\bas\b/g, ':');
           return `const {${bindings}} = __sdk;`;
         })
-        .replace(/export\s*\{([^}]+)\};?\s*$/, 'return {$1};');
+        .replace(
+          /export\s*\{([^}]+)\};?\s*$/,
+          (_, names: string) => `return {${names.replace(/([\w$]+)\s+as\s+([\w$]+)/g, '$2:$1')}};`,
+        );
 
       const sandbox = vm.createContext({
         console,

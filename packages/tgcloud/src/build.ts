@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateTgcloudSchema, SecretBox } from '@opengenerate/core';
@@ -7,6 +7,31 @@ import { build } from 'esbuild';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(HERE, '..');
 const OUT_ROOT = resolve(PKG_ROOT, 'tgcloud-out');
+
+/** Telegram Serverless hard limit per module (1 MiB). */
+export const MAX_MODULE_BYTES = 1_048_576;
+/** Warn when a module uses more than this share of the limit. */
+export const WARN_RATIO = 0.9;
+
+/** Fail if any emitted .js module exceeds the platform limit; returns a size table. */
+export function checkModuleSizes(
+  outRoot: string,
+  files: string[],
+  limit = MAX_MODULE_BYTES,
+): { file: string; bytes: number }[] {
+  const sizes = files
+    .filter((f) => f.endsWith('.js'))
+    .map((f) => ({ file: f, bytes: statSync(join(outRoot, f)).size }));
+  const over = sizes.filter((s) => s.bytes > limit);
+  if (over.length > 0) {
+    throw new Error(
+      `tgcloud module size limit (${limit} B) exceeded: ${over
+        .map((s) => `${s.file}=${s.bytes}B`)
+        .join(', ')}`,
+    );
+  }
+  return sizes;
+}
 
 function parseSuperAdminIds(raw: string | undefined): number[] {
   return (raw ?? '')
@@ -38,7 +63,8 @@ export async function buildTgCloudTarget(
     mainFields: ['module', 'main'],
     external: ['sdk', 'sdk/*'],
     outfile: join(tgDir, 'lib', 'adapter.js'),
-    minify: env.TGCLOUD_MINIFY === 'true',
+    // Minified by default: the unminified bundle exceeds the 1 MiB module limit.
+    minify: env.TGCLOUD_MINIFY !== 'false',
     legalComments: 'none',
   });
 
@@ -183,6 +209,7 @@ export async function buildTgCloudTarget(
     'tgcloud/tasks/pump.js',
     'tgcloud/tasks/maintenance.js',
   ];
+  checkModuleSizes(outRoot, files);
   return { outRoot, files };
 }
 
@@ -207,7 +234,10 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   buildTgCloudTarget()
     .then(({ outRoot, files }) => {
       console.log(`Built Telegram Serverless bundle in ${outRoot} (${files.length} files):`);
-      for (const f of files) console.log(`  - ${f}`);
+      for (const { file, bytes } of checkModuleSizes(outRoot, files)) {
+        const warn = bytes > MAX_MODULE_BYTES * WARN_RATIO ? '  ⚠ near limit' : '';
+        console.log(`  - ${file} ${bytes} B${warn}`);
+      }
     })
     .catch((err) => {
       console.error(err);
