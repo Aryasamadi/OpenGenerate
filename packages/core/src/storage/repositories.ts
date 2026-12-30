@@ -43,6 +43,8 @@ export interface User {
   banReason: string | null;
   panelChatId: number | null;
   panelMessageId: number | null;
+  referralCode: string | null;
+  referredBy: number | null;
   createdAt: number;
   updatedAt: number;
   lastSeenAt: number;
@@ -60,6 +62,8 @@ interface UserRow {
   ban_reason: string | null;
   panel_chat_id: number | null;
   panel_message_id: number | null;
+  referral_code?: string | null;
+  referred_by?: number | null;
   created_at: number;
   updated_at: number;
   last_seen_at: number;
@@ -78,6 +82,9 @@ function toUser(r: UserRow): User {
     banReason: r.ban_reason,
     panelChatId: r.panel_chat_id === null ? null : Number(r.panel_chat_id),
     panelMessageId: r.panel_message_id === null ? null : Number(r.panel_message_id),
+    referralCode: r.referral_code ?? null,
+    referredBy:
+      r.referred_by === null || r.referred_by === undefined ? null : Number(r.referred_by),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
     lastSeenAt: Number(r.last_seen_at),
@@ -170,6 +177,54 @@ export class UserRepository {
       this.clock.now(),
       userId,
     ]);
+  }
+
+  async getByReferralCode(code: string): Promise<User | null> {
+    const row = await this.db.get<UserRow>('SELECT * FROM users WHERE referral_code = ?', [
+      code.trim().toUpperCase(),
+    ]);
+    return row ? toUser(row) : null;
+  }
+
+  /** Assign a referral code if the user does not yet have one (idempotent). */
+  async ensureReferralCode(userId: number, candidateGenerator: () => string): Promise<string> {
+    const existing = await this.getById(userId);
+    if (existing?.referralCode) return existing.referralCode;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = candidateGenerator().toUpperCase();
+      try {
+        const res = await this.db.run(
+          `UPDATE users SET referral_code = ?, updated_at = ?
+            WHERE id = ? AND referral_code IS NULL
+            RETURNING referral_code`,
+          [code, this.clock.now(), userId],
+        );
+        const saved = res.rows[0]?.referral_code;
+        if (typeof saved === 'string') return saved;
+        const fresh = await this.getById(userId);
+        if (fresh?.referralCode) return fresh.referralCode;
+      } catch {
+        // Rare random collision on unique index — retry with a fresh code.
+      }
+    }
+    throw new Error(`Could not allocate unique referral code for user ${userId}`);
+  }
+
+  /** Attribute referrer once (immutable once set). Returns true if attribution succeeded. */
+  async setReferredByOnce(userId: number, referrerId: number): Promise<boolean> {
+    const res = await this.db.run(
+      'UPDATE users SET referred_by = ?, updated_at = ? WHERE id = ? AND referred_by IS NULL',
+      [referrerId, this.clock.now(), userId],
+    );
+    return res.rowsAffected === 1;
+  }
+
+  async countReferredBy(referrerId: number): Promise<number> {
+    const row = await this.db.get<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM users WHERE referred_by = ?',
+      [referrerId],
+    );
+    return Number(row?.n ?? 0);
   }
 
   async countActiveSuperAdmins(): Promise<number> {

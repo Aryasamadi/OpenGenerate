@@ -207,6 +207,160 @@ export const fa: MessageCatalog = {
   admin_audit_summary: 'کل رویدادها: <code>{total}</code> (صفحه {page} از {totalPages})',
   admin_audit_empty: 'هنوز رویدادی ثبت نشده است.',
 
+  // فاز ۲ — اشتراک، کیف پول، استارز، تخفیف، دعوت دوستان و رسید دستی
+  paysupport_title: '🧾 <b>پشتیبانی پرداخت و اشتراک</b>',
+  paysupport_body:
+    'در مورد خرید با Telegram Stars، وضعیت اشتراک، اعتبار کیف پول یا بازپرداخت به کمک نیاز دارید؟\n\n' +
+    'از دکمه زیر تیکت پشتیبانی ثبت کنید تا تیم ما در سریع‌ترین زمان پیگیری کند.',
+
+  sub_hub_title: '⭐ <b>اشتراک و کیف پول</b>',
+  sub_hub_body:
+    '<b>پلن فعال:</b> {planName} ({expiry})\n' +
+    '<b>موجودی کیف پول:</b> <code>{balance} ⭐</code>\n\n' +
+    '<b>مصرف امروز و سهمیه‌ها</b>\n' +
+    '• حداکثر کانال: <code>{maxChannels}</code> · منابع هر کانال: <code>{maxSources}</code>\n' +
+    '• درخواست AI امروز: <code>{usedAi} / {limitAi}</code>\n' +
+    '• انتشار امروز: <code>{usedPosts} / {limitPosts}</code>\n' +
+    '• هوش مصنوعی اختصاصی (BYOK): {privateAi} · پرسش‌وپاسخ گروه بحث: {qa}',
+  sub_expiry_unlimited: 'بدون انقضا',
+  sub_expiry_date: 'انقضا: {date}',
+  yes_badge: '✅ فعال',
+  no_badge: '❌ غیرفعال',
+  btn_browse_plans: '📦 مشاهده پلن‌ها و ارتقا',
+  btn_wallet: '💰 کیف پول',
+  btn_referrals: '🎁 دعوت دوستان',
+  btn_my_receipts: '🧾 رسیدهای من',
+
+  plans_list_title: '📦 <b>پلن‌های اشتراک</b>',
+  plans_list_body: 'برای مشاهده جزئیات سهمیه و روش‌های پرداخت، یکی از پلن‌ها را انتخاب کنید:',
+  plan_price_free: 'رایگان',
+  plan_price_stars: '{price} ⭐ / {days} روز',
+  plan_detail_body:
+    '📦 <b>{name}</b>\n{description}\n\n' +
+    '<b>قیمت:</b> {priceLine}\n' +
+    '<b>سهمیه‌ها و امکانات</b>\n' +
+    '• تعداد کانال: <code>{maxChannels}</code> · منابع هر کانال: <code>{maxSources}</code>\n' +
+    '• درخواست AI روزانه: <code>{dailyAi}</code> · انتشار روزانه: <code>{dailyPosts}</code>\n' +
+    '• هوش مصنوعی اختصاصی: {privateAi} · پرسش‌وپاسخ گروه بحث: {qa}',
+  plan_promo_applied:
+    '🎟️ کد تخفیف <code>{code}</code> اعمال شد: <b>-{discount} ⭐</b> ← مبلغ نهایی: <b>{final} ⭐</b>',
+  btn_pay_stars: '⭐ پرداخت {amount} استارز',
+  btn_pay_wallet: '💰 پرداخت از کیف پول ({balance} ⭐)',
+  btn_apply_promo: '🎟️ اعمال کد تخفیف',
+  btn_clear_promo: '✖️ حذف کد تخفیف',
+  btn_submit_receipt: '🧾 ارسال رسید دستی',
+  promo_prompt: '🎟️ <b>اعمال کد تخفیف</b>\n\nکد تخفیف خود را در ادامه ارسال کنید:',
+  promo_applied_ok: '✅ کد تخفیف با موفقیت اعمال شد.',
+  payment_success_plan: '✅ پرداخت با موفقیت انجام شد! اشتراک <b>{planName}</b> برای شما فعال شد.',
+  payment_success_topup:
+    '✅ پرداخت موفق! <code>+{amount} ⭐</code> به کیف پول شما اضافه شد (موجودی: <code>{balance} ⭐</code>).',
+  payment_invoice_sent:
+    '⭐ فاکتور Telegram Stars در زیر ارسال شد. برای تکمیل خرید روی دکمه پرداخت بزنید.',
+
+  wallet_title: '💰 <b>کیف پول داخلی</b>',
+  wallet_body:
+    'موجودی فعلی: <code>{balance} ⭐</code>\n\n' +
+    'از اعتبار کیف پول برای خرید آنی اشتراک استفاده کنید یا آن را با Telegram Stars شارژ نمایید.',
+  wallet_history_empty: 'هنوز تراکنشی در کیف پول ثبت نشده است.',
+  btn_topup_custom: '✏️ مبلغ دلخواه',
+  wallet_topup_prompt:
+    '💰 <b>شارژ کیف پول (Telegram Stars)</b>\n\nتعداد استارز مورد نظر برای شارژ را وارد کنید (۱ تا ۱۰۰۰۰۰):',
+
+  referral_title: '🎁 <b>دعوت دوستان و پاداش</b>',
+  referral_body:
+    'دوستان خود را به OpenGenerate دعوت کنید و از اولین خرید معتبر آن‌ها پاداش کیف پول دریافت کنید!\n\n' +
+    '<b>کد دعوت شما:</b> <code>{code}</code>\n' +
+    '<b>لینک اختصاصی دعوت:</b>\n<code>{link}</code>\n\n' +
+    '<b>آمار شما</b>\n' +
+    '• کاربران دعوت‌شده: <code>{invited}</code>\n' +
+    '• خریدهای واجد شرایط: <code>{rewarded}</code>\n' +
+    '• کل پاداش دریافتی: <code>{earned} ⭐</code>\n' +
+    '• فرمول پاداش: <code>+{fixed} ⭐</code> + <code>{percent}%</code> (خریدهای حداقل <code>{minOrder} ⭐</code>)',
+  referral_reward_notify:
+    '🎉 <b>پاداش دعوت دوستان!</b>\nیکی از کاربران دعوت‌شده توسط شما اولین خرید خود را انجام داد و <code>+{amount} ⭐</code> به کیف پول شما واریز شد.',
+
+  receipts_user_title: '🧾 <b>رسیدهای پرداخت من</b>',
+  receipts_user_empty: 'هنوز رسید پرداخت دستی ارسال نکرده‌اید.',
+  receipt_prompt_submit:
+    '🧾 <b>ارسال رسید پرداخت</b>\nمبلغ: <code>{amount} ⭐</code>\n\n' +
+    '{instructions}\n\n' +
+    'تصویر رسید (با کپشن) یا شماره پیگیری متنی را ارسال کنید:',
+  receipt_prompt_topup_amount:
+    '🧾 <b>ارسال رسید شارژ کیف پول</b>\n\nبه شکل <code>مبلغ | کد پیگیری</code> بفرستید (مثلاً <code>250 | TX-99182</code>) یا تصویر رسید را با همین کپشن ارسال کنید:',
+  receipt_submitted_ok: '✅ رسید <code>#{id}</code> ثبت شد و در صف بررسی مدیر قرار گرفت.',
+  receipt_user_approved_notify:
+    '✅ <b>رسید #{id} تأیید شد</b>\nپرداخت شما به مبلغ <code>{amount} ⭐</code> تأیید و روی حساب اعمال شد.',
+  receipt_user_rejected_notify: '❌ <b>رسید #{id} رد شد</b>\nدلیل: {reason}',
+
+  btn_admin_billing: '💰 مالی و اشتراک‌ها',
+  admin_billing_title: '💰 <b>مدیریت مالی و اشتراک‌ها</b>',
+  admin_billing_body:
+    '• اشتراک‌های فعال: <code>{activeSubs}</code>\n' +
+    '• سفارش‌های پرداخت‌شده: <code>{paidCount}</code> (مجموع: <code>{paidTotal} ⭐</code>)\n' +
+    '• سفارش‌های بازپرداخت‌شده: <code>{refundedCount}</code>\n' +
+    '• رسیدهای دستی در انتظار بررسی: <code>{pendingReceipts}</code>\n' +
+    '• ماژول اختیاری رسید دستی: {manualStatus}\n\n' +
+    '<i>هشدار قوانین تلگرام: طبق قوانین تلگرام، فروش خدمات دیجیتال (اشتراک و اعتبار AI) درون ربات باید منحصراً با Telegram Stars انجام شود. ماژول رسید دستی به‌صورت پیش‌فرض خاموش است و فعال‌سازی آن با مسئولیت اپراتور است.</i>',
+  btn_admin_plans: '📦 پلن‌ها',
+  btn_admin_promos: '🎟️ کدهای تخفیف',
+  btn_admin_orders: '💳 سفارش‌ها و بازپرداخت',
+  btn_admin_receipts: '🧾 رسیدهای دستی',
+  btn_admin_toggle_manual: '🧾 رسید دستی: {state}',
+  admin_manual_toggled: 'وضعیت ماژول رسید دستی تغییر کرد.',
+
+  admin_plans_title: '📦 <b>مدیریت پلن‌ها</b>',
+  btn_admin_new_plan: '➕ ایجاد پلن جدید',
+  admin_plan_prompt_create:
+    '📦 <b>ایجاد پلن جدید</b>\n\nفیلدها را با <code>|</code> جدا کرده و بفرستید:\n' +
+    '<code>slug | Name EN | نام فارسی | priceStars | durationDays | maxChannels | maxSources | dailyAi | dailyPosts | privateAi(0/1) | qa(0/1)</code>\n\n' +
+    'نمونه:\n<code>starter | Starter | استارتر | 100 | 30 | 2 | 5 | 50 | 25 | 0 | 1</code>',
+  admin_plan_prompt_price:
+    '✏️ <b>ویرایش قیمت و سقف‌های پلن #{id}</b>\n\nبفرستید: <code>priceStars | durationDays | maxChannels | dailyAi | dailyPosts</code>',
+  btn_admin_edit_plan: '✏️ ویرایش قیمت/سقف',
+  btn_admin_toggle_plan: 'تغییر وضعیت فعال',
+  admin_plan_saved: '✅ پلن ذخیره شد.',
+
+  admin_promos_title: '🎟️ <b>کدهای تخفیف</b>',
+  admin_promos_empty: 'هنوز کد تخفیفی ثبت نشده است.',
+  btn_admin_new_promo: '➕ کد تخفیف جدید',
+  admin_promo_prompt_create:
+    '🎟️ <b>ایجاد کد تخفیف</b>\n\nفیلدها را با <code>|</code> جدا کنید:\n' +
+    '<code>CODE | percent|fixed | value | maxUses(0=نامحدود) | validDays(0=بی‌انقضا)</code>\n\n' +
+    'نمونه:\n<code>LAUNCH25 | percent | 25 | 100 | 30</code>',
+  admin_promo_saved: '✅ کد تخفیف ایجاد شد.',
+
+  admin_orders_title: '💳 <b>سفارش‌های پرداخت</b>',
+  admin_orders_empty: 'سفارشی در این فیلتر وجود ندارد.',
+  admin_order_detail:
+    '💳 <b>سفارش #{id}</b> · <b>{status}</b>\n' +
+    '• کاربر: <code>{userId}</code>\n' +
+    '• نوع: <code>{kind}</code> · روش: <code>{method}</code>\n' +
+    '• مبلغ: <code>{finalAmount} ⭐</code> (اصلی: <code>{originalAmount} ⭐</code>، تخفیف: <code>{discountAmount} ⭐</code>)\n' +
+    '• شناسه تراکنش: <code>{chargeId}</code>',
+  btn_refund_wallet: '💰 بازپرداخت به کیف پول',
+  btn_refund_stars: '⭐ بازپرداخت Stars',
+  admin_refund_done: '✅ بازپرداخت انجام شد.',
+
+  admin_receipts_title: '🧾 <b>رسیدهای پرداخت دستی</b>',
+  admin_receipts_empty: 'رسیدی در این بخش وجود ندارد.',
+  admin_receipt_detail:
+    '🧾 <b>رسید #{id}</b> · <b>{status}</b>\n' +
+    '• کاربر: <code>{userId}</code>\n' +
+    '• بابت: <b>{target}</b> · مبلغ: <code>{amount} ⭐</code>\n' +
+    '• کد پیگیری/شرح: <code>{reference}</code>\n' +
+    '• یادداشت مدیر: {note}',
+  btn_receipt_approve: '✅ تأیید',
+  btn_receipt_reject: '❌ رد کردن',
+  admin_receipt_reject_prompt:
+    '❌ <b>رد کردن رسید #{id}</b>\n\nدلیل رد کردن رسید را برای ارسال به کاربر بنویسید:',
+  admin_receipt_approved_toast: 'رسید تأیید و اعمال شد.',
+  admin_receipt_rejected_toast: 'رسید رد شد.',
+
+  btn_admin_wallet_adjust: '💰 تعدیل کیف پول',
+  admin_wallet_adjust_prompt:
+    '💰 <b>تعدیل کیف پول کاربر</b> <code>{id}</code>\n\nبفرستید: <code>مقدار | توضیح</code> (مثلاً <code>+100 | هدیه خوش‌آمد</code> یا <code>-50 | اصلاح</code>):',
+  admin_wallet_adjusted: '✅ موجودی کیف پول به‌روزرسانی شد (موجودی جدید: {balance} ⭐).',
+
   banned_notice: '⛔ حساب کاربری شما مسدود شده است.\n{reason}',
   banned_no_reason: 'در صورت اشتباه با پشتیبانی تماس بگیرید.',
   dialog_cancelled: 'عملیات لغو شد.',

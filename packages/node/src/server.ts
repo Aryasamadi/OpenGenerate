@@ -192,7 +192,13 @@ export class PollingLoop {
         const updates = await this.api.call('getUpdates', {
           offset: this.offset || undefined,
           timeout: this.timeoutSeconds,
-          allowed_updates: ['message', 'callback_query', 'my_chat_member', 'chat_member'],
+          allowed_updates: [
+            'message',
+            'callback_query',
+            'pre_checkout_query',
+            'my_chat_member',
+            'chat_member',
+          ],
         });
         backoffMs = 1000;
         for (const u of updates) {

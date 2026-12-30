@@ -95,6 +95,27 @@ describe.skipIf(!PG_URL)('PostgreSQL driver contract (Phase 0 + Phase 1)', () =>
       const mine = claimed.find((j) => j.id === jobId);
       expect(mine).toBeDefined();
       expect(await app.jobs.complete(mine!)).toBe(true);
+
+      // Phase 2: 20-way concurrent wallet debit race on REAL PostgreSQL 16 (single-statement atomicity)
+      const raceUid = 2000 + Math.floor(Math.random() * 100_000);
+      await app.users.upsertFromTelegram({ id: raceUid, firstName: 'RaceUser' });
+      await app.wallet.credit(raceUid, 100, 'topup', `pg-seed-${raceUid}`);
+      const debits = await Promise.allSettled(
+        Array.from({ length: 20 }, (_, i) =>
+          app.wallet.debit(raceUid, 30, 'purchase', `pg-race-${raceUid}-${i}`),
+        ),
+      );
+      expect(debits.filter((r) => r.status === 'fulfilled')).toHaveLength(3);
+      expect(debits.filter((r) => r.status === 'rejected')).toHaveLength(17);
+      expect(await app.wallet.getBalance(raceUid)).toBe(10);
+
+      // Phase 2: 10-way concurrent daily quota race (Free plan dailyAiRequests = 15, each takes 4 -> 3 allowed = 12)
+      const quotaRuns = await Promise.all(
+        Array.from({ length: 10 }, () => app.plans.consumeDailyQuota(raceUid, 'ai_requests', 4)),
+      );
+      expect(quotaRuns.filter((r) => r.allowed)).toHaveLength(3);
+      const ent = await app.plans.getUserEntitlements(raceUid);
+      expect(ent.usageToday.aiRequests).toBe(12);
     } finally {
       await db.close();
     }

@@ -65,18 +65,18 @@ export function renderAdminDashboard(data: AdminDashboardData, tr: Translator): 
     keyboard: [
       [
         inlineButton(tr('btn_admin_users'), 'adm:ul:a:1'),
+        inlineButton(tr('btn_admin_billing'), 'adm:bil'),
+      ],
+      [
         inlineButton(tr('btn_admin_tickets'), 'adm:tl:o:1'),
-      ],
-      [
         inlineButton(tr('btn_admin_mandatory'), 'adm:ml:1'),
-        inlineButton(tr('btn_admin_texts'), 'adm:xl:en:a:1'),
       ],
-      [inlineButton(autoBtn, 'adm:auto'), inlineButton(tr('btn_admin_audit'), 'adm:aud:1')],
       [
-        inlineButton(tr('btn_refresh'), 'adm:home'),
-        inlineButton(tr('btn_admin_test_job'), 'adm:ping'),
+        inlineButton(tr('btn_admin_texts'), 'adm:xl:en:a:1'),
+        inlineButton(tr('btn_admin_audit'), 'adm:aud:1'),
       ],
-      [inlineButton(tr('btn_back_home'), 'home')],
+      [inlineButton(autoBtn, 'adm:auto'), inlineButton(tr('btn_admin_test_job'), 'adm:ping')],
+      [inlineButton(tr('btn_refresh'), 'adm:home'), inlineButton(tr('btn_back_home'), 'home')],
     ],
   };
 }
@@ -214,14 +214,18 @@ export function renderAdminUserSearchResults(
   return { text, keyboard: rows };
 }
 
-export function renderAdminUserDetail(target: User, tr: Translator): ScreenView {
+export function renderAdminUserDetail(
+  target: User,
+  tr: Translator,
+  walletBalance?: number,
+): ScreenView {
   const fullName = [target.firstName, target.lastName].filter(Boolean).join(' ') || '—';
   const username = target.username ? `@${target.username}` : '—';
   const status = target.isBanned
     ? tr('admin_user_banned', { reason: target.banReason ?? '—' })
     : tr('admin_user_active');
 
-  const text = tr('admin_user_detail', {
+  let text = tr('admin_user_detail', {
     id: target.id,
     name: fullName,
     username,
@@ -229,12 +233,16 @@ export function renderAdminUserDetail(target: User, tr: Translator): ScreenView 
     locale: target.locale ?? target.languageCode ?? '—',
     status,
   });
+  if (walletBalance !== undefined) {
+    text += `\n• Wallet: <code>${walletBalance} ⭐</code>`;
+  }
 
   const rows: InlineKeyboardButton[][] = [
     [
       target.isBanned
         ? inlineButton(tr('btn_unban_user'), `adm:uu:${target.id}`)
         : inlineButton(tr('btn_ban_user'), `adm:ub:${target.id}`),
+      inlineButton(tr('btn_admin_wallet_adjust'), `adm:uw:${target.id}`),
     ],
     [
       inlineButton(

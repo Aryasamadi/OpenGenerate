@@ -222,6 +222,161 @@ export const en = {
   admin_audit_summary: 'Total entries: <code>{total}</code> (Page {page}/{totalPages})',
   admin_audit_empty: 'No audit entries recorded yet.',
 
+  // Phase 2 — Billing, Plans, Wallet, Promos, Referrals & Optional Receipts
+  paysupport_title: '🧾 <b>Billing & Payment Support</b>',
+  paysupport_body:
+    'Need help with a Telegram Stars purchase, subscription, wallet credit, or refund?\n\n' +
+    'Open a support ticket below and include your order details — our team will assist you promptly.',
+
+  sub_hub_title: '⭐ <b>Subscription & Wallet</b>',
+  sub_hub_body:
+    '<b>Active Plan:</b> {planName} ({expiry})\n' +
+    '<b>Wallet Balance:</b> <code>{balance} ⭐</code>\n\n' +
+    '<b>Today’s Usage & Quotas</b>\n' +
+    '• Max Channels: <code>{maxChannels}</code> · Sources/Channel: <code>{maxSources}</code>\n' +
+    '• AI Requests Today: <code>{usedAi} / {limitAi}</code>\n' +
+    '• Posts Published Today: <code>{usedPosts} / {limitPosts}</code>\n' +
+    '• Private AI (BYOK): {privateAi} · Discussion Q&amp;A: {qa}',
+  sub_expiry_unlimited: 'No expiration',
+  sub_expiry_date: 'Expires {date}',
+  yes_badge: '✅ Yes',
+  no_badge: '❌ No',
+  btn_browse_plans: '📦 Plans & Upgrade',
+  btn_wallet: '💰 Wallet',
+  btn_referrals: '🎁 Referrals',
+  btn_my_receipts: '🧾 My Receipts',
+
+  plans_list_title: '📦 <b>Subscription Plans</b>',
+  plans_list_body: 'Select a plan below to view full quotas and payment options:',
+  plan_price_free: 'Free',
+  plan_price_stars: '{price} ⭐ / {days}d',
+  plan_detail_body:
+    '📦 <b>{name}</b>\n{description}\n\n' +
+    '<b>Price:</b> {priceLine}\n' +
+    '<b>Quotas &amp; Features</b>\n' +
+    '• Channels: <code>{maxChannels}</code> · Sources/Channel: <code>{maxSources}</code>\n' +
+    '• Daily AI Requests: <code>{dailyAi}</code> · Daily Posts: <code>{dailyPosts}</code>\n' +
+    '• Private AI (BYOK): {privateAi} · Discussion Q&amp;A: {qa}',
+  plan_promo_applied:
+    '🎟️ Promo <code>{code}</code> applied: <b>-{discount} ⭐</b> → Final: <b>{final} ⭐</b>',
+  btn_pay_stars: '⭐ Pay {amount} Stars',
+  btn_pay_wallet: '💰 Pay from Wallet ({balance} ⭐)',
+  btn_apply_promo: '🎟️ Apply Promo Code',
+  btn_clear_promo: '✖️ Remove Promo',
+  btn_submit_receipt: '🧾 Submit Manual Receipt',
+  promo_prompt: '🎟️ <b>Apply Promo Code</b>\n\nSend your promotional or discount code below:',
+  promo_applied_ok: '✅ Promo code applied.',
+  payment_success_plan: '✅ Payment received! Your <b>{planName}</b> subscription is now active.',
+  payment_success_topup:
+    '✅ Payment received! <code>+{amount} ⭐</code> added to your wallet (Balance: <code>{balance} ⭐</code>).',
+  payment_invoice_sent: '⭐ Telegram Stars invoice sent below. Tap Pay to complete your purchase.',
+
+  wallet_title: '💰 <b>Internal Wallet</b>',
+  wallet_body:
+    'Current balance: <code>{balance} ⭐</code>\n\n' +
+    'Use your wallet credits to buy or upgrade plans instantly, or top up with Telegram Stars.',
+  wallet_history_empty: 'No wallet transactions yet.',
+  btn_topup_custom: '✏️ Custom Top-Up',
+  wallet_topup_prompt:
+    '💰 <b>Wallet Top-Up (Telegram Stars)</b>\n\nEnter the amount of Stars to add (1–100000):',
+
+  referral_title: '🎁 <b>Referral Program</b>',
+  referral_body:
+    'Invite friends to OpenGenerate and earn wallet credits on their first qualifying purchase!\n\n' +
+    '<b>Your Referral Code:</b> <code>{code}</code>\n' +
+    '<b>Your Invite Link:</b>\n<code>{link}</code>\n\n' +
+    '<b>Stats</b>\n' +
+    '• Invited Users: <code>{invited}</code>\n' +
+    '• Qualified Purchases: <code>{rewarded}</code>\n' +
+    '• Total Earned: <code>{earned} ⭐</code>\n' +
+    '• Reward: <code>+{fixed} ⭐</code> + <code>{percent}%</code> (orders ≥ <code>{minOrder} ⭐</code>)',
+  referral_reward_notify:
+    '🎉 <b>Referral Reward!</b>\nA user you invited completed their first purchase. <code>+{amount} ⭐</code> has been credited to your wallet!',
+
+  receipts_user_title: '🧾 <b>My Payment Receipts</b>',
+  receipts_user_empty: 'You have not submitted any manual receipts yet.',
+  receipt_prompt_submit:
+    '🧾 <b>Submit Payment Receipt</b>\nAmount: <code>{amount} ⭐</code>\n\n' +
+    '{instructions}\n\n' +
+    'Send a photo with caption or a text reference number:',
+  receipt_prompt_topup_amount:
+    '🧾 <b>Manual Wallet Top-Up Receipt</b>\n\nSend <code>AMOUNT | REFERENCE</code> (for example: <code>250 | TX-99182</code>), or send a receipt photo with caption <code>250 | TX-99182</code>:',
+  receipt_submitted_ok:
+    '✅ Receipt <code>#{id}</code> submitted and awaiting administrator review.',
+  receipt_user_approved_notify:
+    '✅ <b>Receipt #{id} Approved</b>\nYour payment of <code>{amount} ⭐</code> has been approved and applied to your account.',
+  receipt_user_rejected_notify: '❌ <b>Receipt #{id} Rejected</b>\nReason: {reason}',
+
+  // Super Admin — Billing, Plans, Promos, Orders, Receipts
+  btn_admin_billing: '💰 Billing & Plans',
+  admin_billing_title: '💰 <b>Billing &amp; Monetization</b>',
+  admin_billing_body:
+    '• Active Subscriptions: <code>{activeSubs}</code>\n' +
+    '• Paid Orders: <code>{paidCount}</code> (Total: <code>{paidTotal} ⭐</code>)\n' +
+    '• Refunded Orders: <code>{refundedCount}</code>\n' +
+    '• Pending Manual Receipts: <code>{pendingReceipts}</code>\n' +
+    '• Optional Manual Receipts: {manualStatus}\n\n' +
+    '<i>Policy notice: Telegram requires Telegram Stars (XTR) for digital subscriptions and AI credits inside Telegram bots. Keep manual receipts OFF unless you accept the platform policy risk.</i>',
+  btn_admin_plans: '📦 Plans',
+  btn_admin_promos: '🎟️ Promo Codes',
+  btn_admin_orders: '💳 Orders & Refunds',
+  btn_admin_receipts: '🧾 Receipts',
+  btn_admin_toggle_manual: '🧾 Manual Receipts: {state}',
+  admin_manual_toggled: 'Manual receipts setting updated.',
+
+  admin_plans_title: '📦 <b>Manage Plans</b>',
+  btn_admin_new_plan: '➕ Create Plan',
+  admin_plan_prompt_create:
+    '📦 <b>Create New Plan</b>\n\nSend fields separated by <code>|</code>:\n' +
+    '<code>slug | Name EN | نام فارسی | priceStars | durationDays | maxChannels | maxSources | dailyAi | dailyPosts | privateAi(0/1) | qa(0/1)</code>\n\n' +
+    'Example:\n<code>starter | Starter | استارتر | 100 | 30 | 2 | 5 | 50 | 25 | 0 | 1</code>',
+  admin_plan_prompt_price:
+    '✏️ <b>Edit Plan #{id} Price &amp; Limits</b>\n\nSend: <code>priceStars | durationDays | maxChannels | dailyAi | dailyPosts</code>',
+  btn_admin_edit_plan: '✏️ Edit Price/Limits',
+  btn_admin_toggle_plan: 'Toggle Active',
+  admin_plan_saved: '✅ Plan saved.',
+
+  admin_promos_title: '🎟️ <b>Promo Codes</b>',
+  admin_promos_empty: 'No promo codes created yet.',
+  btn_admin_new_promo: '➕ New Promo Code',
+  admin_promo_prompt_create:
+    '🎟️ <b>Create Promo Code</b>\n\nSend fields separated by <code>|</code>:\n' +
+    '<code>CODE | percent|fixed | value | maxUses(0=unlimited) | validDays(0=never)</code>\n\n' +
+    'Example:\n<code>LAUNCH25 | percent | 25 | 100 | 30</code>',
+  admin_promo_saved: '✅ Promo code created.',
+
+  admin_orders_title: '💳 <b>Payment Orders</b>',
+  admin_orders_empty: 'No orders in this filter.',
+  admin_order_detail:
+    '💳 <b>Order #{id}</b> · <b>{status}</b>\n' +
+    '• User: <code>{userId}</code>\n' +
+    '• Type: <code>{kind}</code> · Method: <code>{method}</code>\n' +
+    '• Amount: <code>{finalAmount} ⭐</code> (Original: <code>{originalAmount} ⭐</code>, Discount: <code>{discountAmount} ⭐</code>)\n' +
+    '• Charge ID: <code>{chargeId}</code>',
+  btn_refund_wallet: '💰 Refund to Wallet',
+  btn_refund_stars: '⭐ Refund via Stars',
+  admin_refund_done: '✅ Refund processed.',
+
+  admin_receipts_title: '🧾 <b>Manual Payment Receipts</b>',
+  admin_receipts_empty: 'No receipts in this view.',
+  admin_receipt_detail:
+    '🧾 <b>Receipt #{id}</b> · <b>{status}</b>\n' +
+    '• User: <code>{userId}</code>\n' +
+    '• Target: <b>{target}</b> · Amount: <code>{amount} ⭐</code>\n' +
+    '• Reference: <code>{reference}</code>\n' +
+    '• Review Note: {note}',
+  btn_receipt_approve: '✅ Approve',
+  btn_receipt_reject: '❌ Reject',
+  admin_receipt_reject_prompt:
+    '❌ <b>Reject Receipt #{id}</b>\n\nSend a short rejection reason for the user:',
+  admin_receipt_approved_toast: 'Receipt approved & fulfilled.',
+  admin_receipt_rejected_toast: 'Receipt rejected.',
+
+  btn_admin_wallet_adjust: '💰 Adjust Wallet',
+  admin_wallet_adjust_prompt:
+    '💰 <b>Adjust Wallet for User</b> <code>{id}</code>\n\nSend <code>DELTA | NOTE</code> (e.g. <code>+100 | Welcome bonus</code> or <code>-50 | Correction</code>):',
+  admin_wallet_adjusted: '✅ Wallet balance updated (New balance: {balance} ⭐).',
+
   // Guards & errors
   banned_notice: '⛔ Your account has been suspended.\n{reason}',
   banned_no_reason: 'Contact support if you believe this is a mistake.',

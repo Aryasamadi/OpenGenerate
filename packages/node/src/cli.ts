@@ -104,7 +104,13 @@ async function cmdStart(): Promise<void> {
     await api.call('setWebhook', {
       url: fullUrl,
       secret_token: config.webhookSecret,
-      allowed_updates: ['message', 'callback_query', 'my_chat_member', 'chat_member'],
+      allowed_updates: [
+        'message',
+        'callback_query',
+        'pre_checkout_query',
+        'my_chat_member',
+        'chat_member',
+      ],
     });
     logger.info('webhook.registered', { url: fullUrl });
   } else {

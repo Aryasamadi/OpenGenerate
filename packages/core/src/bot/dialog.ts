@@ -6,10 +6,18 @@ export type DialogState =
   | { kind: 'support_subject' }
   | { kind: 'support_body'; subject: string }
   | { kind: 'support_reply'; ticketId: number }
+  | { kind: 'billing_promo'; planId: number }
+  | { kind: 'billing_topup_custom' }
+  | { kind: 'billing_receipt_submit'; planId: number | null; promoCode: string | null }
   | { kind: 'admin_user_search' }
   | { kind: 'admin_ban_reason'; targetUserId: number }
+  | { kind: 'admin_wallet_adjust'; targetUserId: number }
   | { kind: 'admin_ticket_reply'; ticketId: number }
   | { kind: 'admin_mship_input'; localeScope: LocaleScope }
+  | { kind: 'admin_plan_create' }
+  | { kind: 'admin_plan_edit'; planId: number }
+  | { kind: 'admin_promo_create' }
+  | { kind: 'admin_receipt_reject'; receiptId: number }
   | {
       kind: 'admin_text_edit';
       locale: Locale;

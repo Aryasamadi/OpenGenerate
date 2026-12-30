@@ -242,15 +242,56 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       expect(enqueuedTasks).toHaveLength(1);
       expect(enqueuedTasks[0]?.name).toBe('pump');
 
-      // 5. Pump runs inside the same stripped isolate and completes the job
+      // 5. Phase 2: /paysupport, Subscription Hub, and Stars wallet top-up + pre_checkout_query inside stripped isolate
+      await app.handleUpdate({
+        update_id: 8,
+        message: {
+          message_id: 4,
+          date: 1_700_000_003,
+          chat: { id: 99, type: 'private', first_name: 'Boss' },
+          from: { id: 99, is_bot: false, first_name: 'Boss' },
+          text: '/paysupport',
+        },
+      });
+      await app.handleUpdate({
+        update_id: 9,
+        callback_query: {
+          id: 'cb5',
+          from: { id: 99, is_bot: false, first_name: 'Boss' },
+          chat_instance: 'ci',
+          data: 'bil:top:100',
+          message: { message_id: 500, date: 1_700_000_003, chat: { id: 99, type: 'private' } },
+        },
+      });
+      const inv = apiCalls.find((c) => c.method === 'sendInvoice');
+      expect(inv?.params?.currency).toBe('XTR');
+      await app.handleUpdate({
+        update_id: 10,
+        pre_checkout_query: {
+          id: 'pq_tgcloud_1',
+          from: { id: 99, is_bot: false, first_name: 'Boss' },
+          currency: 'XTR',
+          total_amount: 100,
+          invoice_payload: String(inv?.params?.payload),
+        },
+      });
+      expect(
+        apiCalls.some((c) => c.method === 'answerPreCheckoutQuery' && c.params?.ok === true),
+      ).toBe(true);
+
+      // 6. Pump runs inside the same stripped isolate and completes the job
       const res = await app.tickJobs({ batchSize: 5, leaseSeconds: 90 });
       expect(res.completed).toBe(1);
 
-      // Verify schema.js contains all Phase 1 tables and zero foreign keys
+      // Verify schema.js contains all Phase 1 + Phase 2 tables and zero foreign keys
       const tgSchema = readFileSync(join(outDir, 'tgcloud/schema.js'), 'utf8');
       expect(tgSchema).toContain("export const supportTickets = table('support_tickets'");
       expect(tgSchema).toContain("export const mandatoryChannels = table('mandatory_channels'");
       expect(tgSchema).toContain("export const uiTextOverrides = table('ui_text_overrides'");
+      expect(tgSchema).toContain("export const walletLedger = table('wallet_ledger'");
+      expect(tgSchema).toContain("export const paymentOrders = table('payment_orders'");
+      expect(tgSchema).toContain("export const promoCodes = table('promo_codes'");
+      expect(tgSchema).toContain("export const referralRewards = table('referral_rewards'");
       expect(tgSchema).not.toContain('.references(');
 
       rawDb.close();

@@ -4,16 +4,31 @@ import { JobQueue } from './jobs/queue.js';
 import { JobRunner, type TickOptions, type TickResult } from './jobs/runner.js';
 import { createConsoleLogger } from './logging.js';
 import type { Clock, HttpFetch, JobKicker, KvStore, Logger, SqlDriver } from './ports.js';
+import { BillingService } from './services/billing.js';
 import { MandatoryChannelService } from './services/mandatory-channels.js';
+import { PlanService } from './services/plans.js';
 import { PlatformSettingsService } from './services/platform-settings.js';
+import { PromoService } from './services/promos.js';
+import { ReferralService } from './services/referrals.js';
 import { SupportService } from './services/support.js';
 import { UiTextService } from './services/ui-texts.js';
 import { UserManagementService } from './services/user-management.js';
+import { WalletService } from './services/wallet.js';
 import {
   MandatoryChannelRepository,
   SupportTicketRepository,
   UiTextOverrideRepository,
 } from './storage/phase1-repositories.js';
+import {
+  PaymentOrderRepository,
+  PaymentReceiptRepository,
+  PlanRepository,
+  PromoCodeRepository,
+  ReferralRewardRepository,
+  SubscriptionRepository,
+  UsageCounterRepository,
+  WalletLedgerRepository,
+} from './storage/phase2-repositories.js';
 import {
   AuditRepository,
   SettingsRepository,
@@ -48,11 +63,16 @@ export interface OpenGenerateApp {
   readonly mandatoryChannels: MandatoryChannelService;
   readonly uiTexts: UiTextService;
   readonly platformSettings: PlatformSettingsService;
+  readonly wallet: WalletService;
+  readonly plans: PlanService;
+  readonly promos: PromoService;
+  readonly referrals: ReferralService;
+  readonly billing: BillingService;
   /** Process one Telegram Update (idempotent by update_id). */
   handleUpdate(update: Update): Promise<{ deduplicated: boolean }>;
   /** Process one bounded batch of due background jobs. */
   tickJobs(opts?: TickOptions): Promise<TickResult>;
-  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs). */
+  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs). */
   scheduleMaintenance(): Promise<void>;
 }
 
@@ -72,6 +92,15 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
   const mandatoryRepo = new MandatoryChannelRepository(deps.db, clock);
   const uiTextRepo = new UiTextOverrideRepository(deps.db, clock);
 
+  const walletRepo = new WalletLedgerRepository(deps.db, clock);
+  const planRepo = new PlanRepository(deps.db, clock);
+  const subRepo = new SubscriptionRepository(deps.db, clock);
+  const usageRepo = new UsageCounterRepository(deps.db, clock);
+  const promoRepo = new PromoCodeRepository(deps.db, clock);
+  const orderRepo = new PaymentOrderRepository(deps.db, clock);
+  const receiptRepo = new PaymentReceiptRepository(deps.db, clock);
+  const referralRepo = new ReferralRewardRepository(deps.db, clock);
+
   const jobs = new JobQueue(deps.db, clock, deps.kicker);
   const runner = new JobRunner(jobs, clock, logger);
   const superAdminIds = new Set<number>(deps.superAdminIds ?? []);
@@ -89,6 +118,26 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     userMgmt,
   );
   const uiTexts = new UiTextService(uiTextRepo, audit, userMgmt);
+
+  const wallet = new WalletService(walletRepo, users, audit, userMgmt);
+  const plans = new PlanService(planRepo, subRepo, usageRepo, audit, clock, userMgmt);
+  const promos = new PromoService(promoRepo, audit, clock, userMgmt);
+  const referrals = new ReferralService(users, referralRepo, wallet, settings, audit, userMgmt);
+  const billing = new BillingService(
+    orderRepo,
+    receiptRepo,
+    subRepo,
+    users,
+    settings,
+    audit,
+    deps.api,
+    logger,
+    plans,
+    promos,
+    wallet,
+    referrals,
+    userMgmt,
+  );
 
   // Built-in system jobs
   runner.register('system.ping', async (payload, { job }) => {
@@ -110,7 +159,13 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     const prunedUpdates = await dedupe.pruneOlderThan(7 * 86400);
     const prunedJobs = await jobs.purgeFinished(14 * 86400);
     const prunedKv = await sqlKv.pruneExpired();
-    logger.info('system.maintenance.completed', { prunedUpdates, prunedJobs, prunedKv });
+    const expiredSubs = await plans.expireElapsedSubscriptions();
+    logger.info('system.maintenance.completed', {
+      prunedUpdates,
+      prunedJobs,
+      prunedKv,
+      expiredSubs,
+    });
   });
 
   const router = new BotRouter({
@@ -119,6 +174,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     audit,
     jobs,
     kv,
+    clock,
     logger,
     superAdminIds,
     userMgmt,
@@ -126,6 +182,11 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     mandatoryChannels,
     uiTexts,
     platformSettings,
+    plans,
+    wallet,
+    promos,
+    referrals,
+    billing,
   });
 
   return {
@@ -141,13 +202,20 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     mandatoryChannels,
     uiTexts,
     platformSettings,
+    wallet,
+    plans,
+    promos,
+    referrals,
+    billing,
 
     async handleUpdate(update: Update): Promise<{ deduplicated: boolean }> {
       if (typeof update.update_id === 'number') {
         const fresh = await dedupe.claim(update.update_id);
         if (!fresh) return { deduplicated: true };
       }
-      if (update.message) {
+      if (update.pre_checkout_query) {
+        await router.handlePreCheckoutQuery(update.pre_checkout_query);
+      } else if (update.message) {
         await router.handleMessage(update.message);
       } else if (update.callback_query) {
         await router.handleCallbackQuery(update.callback_query);

@@ -92,6 +92,18 @@ export async function buildTgCloudTarget(
     'utf8',
   );
 
+  writeFileSync(
+    join(tgDir, 'handlers', 'pre_checkout_query.js'),
+    [
+      "import { getApp } from '../lib/runtime.js';",
+      'export default async function (pre_checkout_query, ctx) {',
+      '  await getApp().handleUpdate({ update_id: ctx?.update?.update_id ?? 0, pre_checkout_query });',
+      '}',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+
   // 6. Flat tasks/ — bounded job pump + hourly maintenance.
   writeFileSync(
     join(tgDir, 'tasks', 'pump.js'),
@@ -147,6 +159,7 @@ export async function buildTgCloudTarget(
     'tgcloud/lib/runtime.js',
     'tgcloud/handlers/message.js',
     'tgcloud/handlers/callback_query.js',
+    'tgcloud/handlers/pre_checkout_query.js',
     'tgcloud/tasks/pump.js',
     'tgcloud/tasks/maintenance.js',
   ];

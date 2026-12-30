@@ -1,4 +1,4 @@
-import type { CallbackQuery, Message, User as TgUser } from '@grammyjs/types';
+import type { CallbackQuery, Message, PreCheckoutQuery, User as TgUser } from '@grammyjs/types';
 import {
   ALL_MESSAGE_KEYS,
   createTranslator,
@@ -8,17 +8,23 @@ import {
   type Translator,
 } from '../i18n/index.js';
 import type { JobQueue } from '../jobs/queue.js';
-import type { KvStore, Logger } from '../ports.js';
+import type { Clock, KvStore, Logger } from '../ports.js';
+import type { BillingService } from '../services/billing.js';
 import { DomainError } from '../services/errors.js';
 import type { MandatoryChannelService } from '../services/mandatory-channels.js';
+import type { PlanService } from '../services/plans.js';
 import type { PlatformSettingsService } from '../services/platform-settings.js';
+import type { PromoService } from '../services/promos.js';
+import type { ReferralService } from '../services/referrals.js';
 import type { SupportService } from '../services/support.js';
 import type { UiTextService } from '../services/ui-texts.js';
 import type { UserManagementService } from '../services/user-management.js';
+import type { WalletService } from '../services/wallet.js';
 import type { LocaleScope } from '../storage/phase1-repositories.js';
 import type { AuditRepository, User, UserRepository, UserRole } from '../storage/repositories.js';
 import type { BotApi } from '../telegram/api.js';
 import { escapeHtml } from '../telegram/html.js';
+import { BillingBotHandlers } from './billing-handlers.js';
 import { type DialogState, DialogStore } from './dialog.js';
 import { inlineButton, PanelManager, type ScreenView } from './panel.js';
 import {
@@ -38,6 +44,7 @@ import {
   renderAdminUsersList,
   renderMandatoryScopePicker,
 } from './screens/admin-screens.js';
+import { planDisplayName, renderPaySupport } from './screens/billing-screens.js';
 import {
   renderAccount,
   renderHelp,
@@ -57,6 +64,7 @@ export interface BotContext {
   audit: AuditRepository;
   jobs: JobQueue;
   kv: KvStore;
+  clock: Clock;
   logger: Logger;
   superAdminIds: ReadonlySet<number>;
   userMgmt: UserManagementService;
@@ -64,15 +72,39 @@ export interface BotContext {
   mandatoryChannels: MandatoryChannelService;
   uiTexts: UiTextService;
   platformSettings: PlatformSettingsService;
+  plans: PlanService;
+  wallet: WalletService;
+  promos: PromoService;
+  referrals: ReferralService;
+  billing: BillingService;
 }
 
 export class BotRouter {
   private readonly panel: PanelManager;
   private readonly dialogs: DialogStore;
+  private readonly billingHandlers: BillingBotHandlers;
 
   constructor(private readonly ctx: BotContext) {
     this.panel = new PanelManager(ctx.api, ctx.users, ctx.logger);
     this.dialogs = new DialogStore(ctx.kv);
+    this.billingHandlers = new BillingBotHandlers({
+      api: ctx.api,
+      users: ctx.users,
+      kv: ctx.kv,
+      clock: ctx.clock,
+      logger: ctx.logger,
+      dialogs: this.dialogs,
+      plans: ctx.plans,
+      wallet: ctx.wallet,
+      promos: ctx.promos,
+      referrals: ctx.referrals,
+      billing: ctx.billing,
+      uiTexts: ctx.uiTexts,
+    });
+  }
+
+  async handlePreCheckoutQuery(query: PreCheckoutQuery): Promise<void> {
+    await this.ctx.billing.handlePreCheckoutQuery(query);
   }
 
   async handleMessage(message: Message): Promise<void> {
@@ -81,6 +113,37 @@ export class BotRouter {
     const user = await this.syncUser(message.from);
     const locale = resolveLocale(user.locale, user.languageCode);
     const tr = await this.translator(locale);
+
+    // Telegram Stars successful_payment must always be processed idempotently.
+    if (message.successful_payment) {
+      const outcome = await this.ctx.billing.handleSuccessfulPayment(
+        user.id,
+        message.successful_payment,
+      );
+      if (!outcome.duplicate) {
+        if (outcome.referralReward) {
+          await this.billingHandlers.notifyReferrer(
+            outcome.referralReward.referrerId,
+            outcome.referralReward.rewardAmount,
+          );
+        }
+        let noticeText: string;
+        if (outcome.order.kind === 'plan_purchase' && outcome.order.planId !== null) {
+          const plan = await this.ctx.plans.getPlan(outcome.order.planId);
+          noticeText = tr('payment_success_plan', { planName: planDisplayName(plan, locale) });
+        } else {
+          const balance = await this.ctx.wallet.getBalance(user.id);
+          noticeText = tr('payment_success_topup', {
+            amount: outcome.order.finalAmount,
+            balance,
+          });
+        }
+        await this.panel.render(user, message.chat.id, renderNotice(noticeText, tr), {
+          mode: 'fresh',
+        });
+      }
+      return;
+    }
 
     if (user.isBanned) {
       await this.ctx.api.call('sendMessage', {
@@ -93,6 +156,14 @@ export class BotRouter {
 
     const text = (message.text ?? '').trim();
     const command = parseCommand(text);
+
+    // Capture referral deep-link `/start ref_<CODE>` before onboarding so new users are attributed.
+    if (command === 'start') {
+      const startParam = text.split(/\s+/)[1];
+      if (startParam) {
+        await this.ctx.referrals.attributeFromStartParam(user.id, startParam);
+      }
+    }
 
     // Language onboarding comes first so locale-specific mandatory channels can apply accurately.
     if (user.locale === null) {
@@ -130,6 +201,9 @@ export class BotRouter {
         case 'help':
           await this.panel.render(user, message.chat.id, renderHelp(tr), { mode: 'fresh' });
           return;
+        case 'paysupport':
+          await this.panel.render(user, message.chat.id, renderPaySupport(tr), { mode: 'fresh' });
+          return;
         case 'support': {
           const list = await this.ctx.support.listUserTickets(user.id, 1);
           await this.panel.render(user, message.chat.id, renderUserSupportList(list, tr), {
@@ -149,10 +223,13 @@ export class BotRouter {
       }
     }
 
-    // Stateful text input for active dialog prompts.
+    // Stateful text (or receipt photo/document) input for active dialog prompts.
     const dialog = await this.dialogs.get(user.id);
-    if (dialog && text.length > 0) {
-      await this.handleDialogInput(user, message.chat.id, text, dialog, tr);
+    const hasReceiptMedia =
+      dialog?.kind === 'billing_receipt_submit' &&
+      Boolean(message.caption || message.photo?.length || message.document);
+    if (dialog && (text.length > 0 || hasReceiptMedia)) {
+      await this.handleDialogInput(user, message.chat.id, message, text, dialog, locale, tr);
       return;
     }
 
@@ -254,12 +331,18 @@ export class BotRouter {
     // Any callback navigation clears pending text prompts unless it explicitly starts a new one.
     const keepDialog =
       (route === 'sup' && (parts[1] === 'n' || parts[1] === 'r')) ||
+      (route === 'bil' && (parts[1] === 'prm' || parts[1] === 'topc' || parts[1] === 'subr')) ||
       ((route === 'adm' || route === 'admin') &&
         (parts[1] === 'us' ||
           parts[1] === 'ub' ||
+          parts[1] === 'uw' ||
           parts[1] === 'tr' ||
           parts[1] === 'mas' ||
-          parts[1] === 'xe'));
+          parts[1] === 'xe' ||
+          parts[1] === 'pa' ||
+          parts[1] === 'pe' ||
+          parts[1] === 'pra' ||
+          parts[1] === 'rcx'));
     if (!keepDialog) {
       await this.dialogs.clear(user.id);
     }
@@ -290,8 +373,21 @@ export class BotRouter {
           view = renderNotice(tr('coming_soon_channels'), tr);
           break;
         case 'sub':
-          view = renderNotice(tr('coming_soon_subscription'), tr);
+          view = await this.billingHandlers.renderHub(user, locale, tr);
           break;
+        case 'bil': {
+          const res = await this.billingHandlers.handleUserBillingCallback(
+            user,
+            chatId,
+            parts,
+            locale,
+            tr,
+          );
+          view = res.view;
+          toast = res.toast;
+          alert = res.alert ?? false;
+          break;
+        }
         case 'sup': {
           const res = await this.handleSupportCallback(user, parts, tr);
           view = res.view;
@@ -307,7 +403,7 @@ export class BotRouter {
             view = renderHome(user, tr);
             break;
           }
-          const res = await this.handleAdminCallback(user, parts, tr);
+          const res = await this.handleAdminCallback(user, parts, locale, tr);
           view = res.view;
           toast = res.toast;
           alert = res.alert ?? false;
@@ -402,8 +498,17 @@ export class BotRouter {
   private async handleAdminCallback(
     user: User,
     parts: string[],
+    locale: Locale,
     tr: Translator,
   ): Promise<{ view: ScreenView; toast?: string; alert?: boolean }> {
+    const billingRes = await this.billingHandlers.handleAdminBillingCallback(
+      user,
+      parts,
+      locale,
+      tr,
+    );
+    if (billingRes) return billingRes;
+
     const action = parts[1] ?? 'home';
     switch (action) {
       case 'home':
@@ -456,8 +561,11 @@ export class BotRouter {
       }
       case 'uv': {
         const uid = parsePositiveInt(parts[2], 0);
-        const target = await this.ctx.userMgmt.inspectUser(user.id, uid);
-        return { view: renderAdminUserDetail(target, tr) };
+        const [target, balance] = await Promise.all([
+          this.ctx.userMgmt.inspectUser(user.id, uid),
+          this.ctx.wallet.getBalance(uid),
+        ]);
+        return { view: renderAdminUserDetail(target, tr, balance) };
       }
       case 'ub': {
         const uid = parsePositiveInt(parts[2], 0);
@@ -642,11 +750,26 @@ export class BotRouter {
   private async handleDialogInput(
     user: User,
     chatId: number,
+    message: Message,
     text: string,
     dialog: DialogState,
+    locale: Locale,
     tr: Translator,
   ): Promise<void> {
     try {
+      const billingView = await this.billingHandlers.handleBillingDialogInput(
+        user,
+        chatId,
+        message,
+        dialog,
+        locale,
+        tr,
+      );
+      if (billingView) {
+        await this.panel.render(user, chatId, billingView, { mode: 'fresh' });
+        return;
+      }
+
       switch (dialog.kind) {
         case 'support_subject': {
           const subject = text.trim();

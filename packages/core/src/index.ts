@@ -1,4 +1,5 @@
 export { type AppDependencies, createApp, type OpenGenerateApp } from './app.js';
+export { BillingBotHandlers, type BillingHandlerDeps } from './bot/billing-handlers.js';
 export { type DialogState, DialogStore } from './bot/dialog.js';
 export {
   inlineButton,
@@ -57,16 +58,32 @@ export {
   sha256Hex,
   timingSafeEqual,
 } from './security/crypto.js';
+export {
+  BillingService,
+  type ManualReceiptsConfig,
+  type PaidOrderOutcome,
+} from './services/billing.js';
 export { DomainError, type DomainErrorCode } from './services/errors.js';
 export {
   type AddMandatoryChannelInput,
   MandatoryChannelService,
   type MembershipCheckResult,
 } from './services/mandatory-channels.js';
+export { PlanService, type UserEntitlements } from './services/plans.js';
 export {
   type GlobalAutomationSetting,
   PlatformSettingsService,
 } from './services/platform-settings.js';
+export {
+  computePromoDiscount,
+  type EvaluatedPromo,
+  PromoService,
+} from './services/promos.js';
+export {
+  type ReferralConfig,
+  ReferralService,
+  type ReferralStats,
+} from './services/referrals.js';
 export {
   MAX_ACTIVE_TICKETS_PER_USER,
   MAX_TICKET_BODY_LEN,
@@ -76,6 +93,7 @@ export {
 } from './services/support.js';
 export { extractPlaceholders, type UiTextEntry, UiTextService } from './services/ui-texts.js';
 export { UserManagementService } from './services/user-management.js';
+export { WalletService } from './services/wallet.js';
 export {
   createIndexSql,
   createTableSql,
@@ -104,6 +122,36 @@ export {
   type UiTextOverride,
   UiTextOverrideRepository,
 } from './storage/phase1-repositories.js';
+export {
+  type AppendWalletInput,
+  type AppendWalletResult,
+  type CreatePlanInput,
+  type DiscountType,
+  type OrderKind,
+  type OrderStatus,
+  type PaymentMethod,
+  type PaymentOrder,
+  PaymentOrderRepository,
+  type PaymentReceipt,
+  PaymentReceiptRepository,
+  type Plan,
+  PlanRepository,
+  type PromoCode,
+  PromoCodeRepository,
+  type ReceiptStatus,
+  type ReferralReward,
+  ReferralRewardRepository,
+  type RefundDestination,
+  type Subscription,
+  SubscriptionRepository,
+  type SubscriptionStatus,
+  UsageCounterRepository,
+  type UsageMetric,
+  utcDayKey,
+  type WalletEntry,
+  type WalletEntryKind,
+  WalletLedgerRepository,
+} from './storage/phase2-repositories.js';
 export { rewritePlaceholders } from './storage/placeholders.js';
 export {
   type AuditEntry,

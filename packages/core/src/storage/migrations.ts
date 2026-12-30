@@ -212,6 +212,210 @@ export const migrations: Migration[] = [
       ),
     ],
   },
+  {
+    id: '0003_phase2_monetization_wallet_referrals',
+    steps: [
+      { op: 'addColumn', table: 'users', column: col.text('referral_code').build() },
+      { op: 'addColumn', table: 'users', column: col.integer('referred_by').build() },
+      {
+        op: 'createIndex',
+        table: 'users',
+        index: uniqueIndex('uq_users_referral_code', ['referral_code']),
+      },
+      {
+        op: 'createIndex',
+        table: 'users',
+        index: index('idx_users_referred_by', ['referred_by']),
+      },
+      createTable(
+        table(
+          'plans',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.text('slug').notNull().unique(),
+            col.text('name_en').notNull(),
+            col.text('name_fa').notNull(),
+            col.text('description_en').notNull().default(''),
+            col.text('description_fa').notNull().default(''),
+            col.integer('price_stars').notNull().default(0),
+            col.integer('duration_days').notNull().default(30),
+            col.integer('max_channels').notNull().default(1),
+            col.integer('max_sources_per_channel').notNull().default(3),
+            col.integer('daily_ai_requests').notNull().default(20),
+            col.integer('daily_posts').notNull().default(10),
+            col.integer('allow_private_ai').notNull().default(0),
+            col.integer('allow_discussion_qa').notNull().default(0),
+            col.integer('sort_order').notNull().default(100),
+            col.integer('is_active').notNull().default(1),
+            col.integer('is_default').notNull().default(0),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [index('idx_plans_active_sort', ['is_active', 'sort_order'])],
+        ),
+      ),
+      createTable(
+        table(
+          'subscriptions',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('user_id').notNull(),
+            col.integer('plan_id').notNull(),
+            col.text('status').notNull().default('active'), // active | expired | cancelled | refunded
+            col.integer('started_at').notNull(),
+            col.integer('expires_at'), // NULL = lifetime / free
+            col.integer('order_id'),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            index('idx_subs_user_status', ['user_id', 'status', 'expires_at']),
+            index('idx_subs_order', ['order_id']),
+          ],
+        ),
+      ),
+      createTable(
+        table(
+          'usage_counters',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('user_id').notNull(),
+            col.text('metric').notNull(), // ai_requests | posts_published | qa_answers
+            col.text('period_key').notNull(), // YYYY-MM-DD (UTC)
+            col.integer('used').notNull().default(0),
+            col.integer('updated_at').notNull(),
+          ],
+          [uniqueIndex('uq_usage_user_metric_period', ['user_id', 'metric', 'period_key'])],
+        ),
+      ),
+      createTable(
+        table(
+          'wallet_ledger',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('user_id').notNull(),
+            col.integer('seq').notNull(),
+            col.integer('delta').notNull(),
+            col.integer('balance_after').notNull(),
+            col.text('kind').notNull(), // topup | purchase | refund | referral_reward | admin_adjust | receipt_credit
+            col.text('ref_type'),
+            col.text('ref_id'),
+            col.text('note'),
+            col.text('idempotency_key').notNull().unique(),
+            col.integer('created_at').notNull(),
+          ],
+          [
+            uniqueIndex('uq_wallet_user_seq', ['user_id', 'seq']),
+            index('idx_wallet_user_created', ['user_id', 'created_at']),
+          ],
+        ),
+      ),
+      createTable(
+        table(
+          'promo_codes',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.text('code').notNull().unique(), // UPPERCASE
+            col.text('discount_type').notNull(), // percent | fixed
+            col.integer('discount_value').notNull(),
+            col.integer('plan_id'), // NULL = all plans
+            col.integer('max_uses'), // NULL = unlimited
+            col.integer('used_count').notNull().default(0),
+            col.integer('max_uses_per_user').notNull().default(1),
+            col.integer('expires_at'),
+            col.integer('is_active').notNull().default(1),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+            col.integer('created_by'),
+          ],
+          [index('idx_promo_active', ['is_active', 'expires_at'])],
+        ),
+      ),
+      createTable(
+        table(
+          'promo_redemptions',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('promo_id').notNull(),
+            col.integer('user_id').notNull(),
+            col.integer('order_id').notNull().unique(),
+            col.integer('discount_amount').notNull(),
+            col.integer('created_at').notNull(),
+          ],
+          [index('idx_promo_redemptions_user', ['promo_id', 'user_id'])],
+        ),
+      ),
+      createTable(
+        table(
+          'payment_orders',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('user_id').notNull(),
+            col.text('kind').notNull(), // plan_purchase | wallet_topup
+            col.text('method').notNull(), // stars | wallet | manual_receipt
+            col.integer('plan_id'),
+            col.integer('promo_code_id'),
+            col.integer('original_amount').notNull(),
+            col.integer('discount_amount').notNull().default(0),
+            col.integer('final_amount').notNull(),
+            col.text('currency').notNull().default('XTR'),
+            col.text('status').notNull().default('pending'), // pending | paid | refunded | cancelled
+            col.text('invoice_payload').notNull().unique(),
+            col.text('telegram_payment_charge_id').unique(),
+            col.text('provider_payment_charge_id'),
+            col.integer('paid_at'),
+            col.integer('refunded_at'),
+            col.integer('refunded_by'),
+            col.text('refund_destination'), // wallet | stars
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            index('idx_orders_user', ['user_id', 'created_at']),
+            index('idx_orders_status', ['status', 'created_at']),
+          ],
+        ),
+      ),
+      createTable(
+        table(
+          'payment_receipts',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('user_id').notNull(),
+            col.integer('plan_id'), // NULL = wallet credit top-up
+            col.integer('promo_code_id'),
+            col.integer('amount').notNull(),
+            col.text('file_id'),
+            col.text('reference_text').notNull(),
+            col.text('status').notNull().default('pending'), // pending | approved | rejected
+            col.integer('reviewed_by'),
+            col.text('review_note'),
+            col.integer('reviewed_at'),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            index('idx_receipts_user', ['user_id', 'created_at']),
+            index('idx_receipts_status', ['status', 'created_at']),
+          ],
+        ),
+      ),
+      createTable(
+        table(
+          'referral_rewards',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('referrer_id').notNull(),
+            col.integer('referred_user_id').notNull().unique(),
+            col.integer('order_id'),
+            col.integer('reward_amount').notNull(),
+            col.integer('created_at').notNull(),
+          ],
+          [index('idx_ref_rewards_referrer', ['referrer_id', 'created_at'])],
+        ),
+      ),
+    ],
+  },
 ];
 
 /** Fold migrations into the current schema. Throws on inconsistent history. */
