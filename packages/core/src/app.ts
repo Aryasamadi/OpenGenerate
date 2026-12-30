@@ -272,6 +272,8 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     platformSettings,
     sources,
     articles,
+    deps.fetch,
+    deps.allowPrivateSourceUrls ?? false,
   );
   const qa = new QaService(
     qaInteractions,
@@ -450,7 +452,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     ops,
 
     async handleUpdate(update: Update): Promise<{ deduplicated: boolean }> {
-      if (typeof update.update_id === 'number') {
+      if (typeof update.update_id === 'number' && update.update_id > 0) {
         const fresh = await dedupe.claim(update.update_id);
         if (!fresh) return { deduplicated: true };
       }

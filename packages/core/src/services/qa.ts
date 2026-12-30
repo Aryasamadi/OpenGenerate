@@ -6,6 +6,7 @@ import {
   extractChannelForwardOrigin,
   extractQuestionText,
   formatAskerName,
+  TELEGRAM_ANONYMOUS_ADMIN_ID,
   TELEGRAM_SERVICE_USER_ID,
 } from '../qa/message-parser.js';
 import { buildQaPrompt, sanitizeQaAnswerHtml } from '../qa/prompts.js';
@@ -49,6 +50,14 @@ export interface QaProcessResult {
   error?: string;
 }
 
+export type DiscussionGroupErrorCode =
+  | 'no_linked_group'
+  | 'bot_identity_failed'
+  | 'group_inaccessible'
+  | 'bot_not_in_group'
+  | 'bot_cannot_send'
+  | 'group_check_failed';
+
 export interface DiscussionGroupStatus {
   linked: boolean;
   linkedChatId: number | null;
@@ -57,6 +66,7 @@ export interface DiscussionGroupStatus {
   botIsAdmin: boolean;
   botCanSendMessages: boolean;
   error: string | null;
+  errorCode?: DiscussionGroupErrorCode | null;
 }
 
 export interface ChannelQaDashboard {
@@ -138,30 +148,48 @@ export class QaService {
       return { status: 'ignored', reason: 'not_group' };
     }
 
-    // 1. Capture automatic channel forwards to cache (groupMsgId -> channelMsgId) and NEVER reply to them.
+    // 1. Capture automatic channel forwards to cache (groupMsgId -> channelMsgId),
+    //    auto-sync linked_chat_id if needed, and NEVER reply to auto-forwards.
     if (message.is_automatic_forward === true) {
-      const channel = await this.channels.getByLinkedChatId(message.chat.id);
-      if (channel && channel.status === 'active') {
-        const origin = extractChannelForwardOrigin(message);
-        if (origin && origin.channelChatId === channel.telegramChatId && origin.channelMessageId) {
-          await this.kv.set(
-            forwardCacheKey(message.chat.id, message.message_id),
-            { channelMessageId: origin.channelMessageId },
-            FORWARD_CACHE_TTL_SEC,
-          );
+      const origin = extractChannelForwardOrigin(message);
+      let channel = await this.channels.getByLinkedChatId(message.chat.id);
+      if (!channel && origin) {
+        const byOrigin = await this.channels.getByTelegramChatId(origin.channelChatId);
+        if (
+          byOrigin &&
+          byOrigin.status !== 'archived' &&
+          byOrigin.linkedChatId !== message.chat.id
+        ) {
+          channel =
+            (await this.channels.updateLinkedChatId(byOrigin.id, message.chat.id)) ?? byOrigin;
         }
+      }
+      if (
+        channel &&
+        channel.status === 'active' &&
+        origin &&
+        origin.channelChatId === channel.telegramChatId &&
+        origin.channelMessageId
+      ) {
+        await this.kv.set(
+          forwardCacheKey(message.chat.id, message.message_id),
+          { channelMessageId: origin.channelMessageId },
+          FORWARD_CACHE_TTL_SEC,
+        );
       }
       return { status: 'indexed_forward' };
     }
 
-    // 2. Reject bots, Telegram system accounts, and non-reply group chatter with zero DB/AI cost.
+    // 2. Reject bots & Telegram system accounts (while permitting anonymous group admins).
+    const isAnonymousGroupAdmin =
+      message.from?.id === TELEGRAM_ANONYMOUS_ADMIN_ID &&
+      message.sender_chat?.id === message.chat.id;
     if (
       !message.from ||
-      message.from.is_bot ||
-      message.from.id === TELEGRAM_SERVICE_USER_ID ||
-      !message.reply_to_message
+      (message.from.is_bot && !isAnonymousGroupAdmin) ||
+      message.from.id === TELEGRAM_SERVICE_USER_ID
     ) {
-      return { status: 'ignored', reason: 'not_human_reply' };
+      return { status: 'ignored', reason: 'not_human' };
     }
 
     const rawText = (message.text ?? message.caption ?? '').trim();
@@ -170,7 +198,17 @@ export class QaService {
     }
 
     // 3. Resolve linked channel and check global + channel configuration.
-    const channel = await this.channels.getByLinkedChatId(message.chat.id);
+    let channel = await this.channels.getByLinkedChatId(message.chat.id);
+    if (!channel && message.reply_to_message) {
+      const replyOrigin = extractChannelForwardOrigin(message.reply_to_message);
+      if (replyOrigin) {
+        const byOrigin = await this.channels.getByTelegramChatId(replyOrigin.channelChatId);
+        if (byOrigin && byOrigin.status !== 'archived') {
+          channel =
+            (await this.channels.updateLinkedChatId(byOrigin.id, message.chat.id)) ?? byOrigin;
+        }
+      }
+    }
     if (!channel) {
       return { status: 'ignored', reason: 'unlinked_group' };
     }
@@ -184,10 +222,37 @@ export class QaService {
       return { status: 'ignored', reason: 'global_automation_disabled' };
     }
 
-    // 4. Verify neither channel owner nor asker is banned.
+    // 4. STRICT GROUP ADDRESSING RULE:
+    //    Reply ONLY when (a) user replies directly to a bot message OR (b) user mentions OpenGenerate / @botUsername.
+    //    Never reply to ordinary group chatter or unaddressed replies!
+    const botInfo = await this.getBotInfo();
+    const reply = message.reply_to_message ?? null;
+    const prevBotInteraction = reply
+      ? await this.qaRepo.getByBotReplyMessage(message.chat.id, reply.message_id)
+      : null;
+    const isReplyToBot =
+      reply !== null &&
+      ((botInfo !== null && reply.from?.id === botInfo.id) ||
+        (prevBotInteraction !== null && prevBotInteraction.channelId === channel.id));
+
+    const extracted = extractQuestionText(
+      message,
+      botInfo?.username ?? null,
+      'reply', // Addressing gate below enforces strict reply-to-bot OR OpenGenerate mention
+    );
+    const isExplicitBotMention = extracted.mentionedBot;
+
+    if (!isReplyToBot && !isExplicitBotMention) {
+      return { status: 'ignored', reason: 'not_addressed_to_bot' };
+    }
+    if (!extracted.matched) {
+      return { status: 'ignored', reason: extracted.reason ?? 'too_short' };
+    }
+
+    // 5. Verify neither channel owner nor asker is banned.
     const [owner, asker] = await Promise.all([
       this.users.getById(channel.ownerUserId),
-      this.users.getById(message.from.id),
+      isAnonymousGroupAdmin ? Promise.resolve(null) : this.users.getById(message.from.id),
     ]);
     if (!owner || owner.isBanned) {
       return { status: 'ignored', reason: 'owner_banned' };
@@ -196,56 +261,57 @@ export class QaService {
       return { status: 'ignored', reason: 'asker_banned' };
     }
 
-    // 5. Resolve target post (either direct reply to auto-forwarded channel post OR follow-up to bot answer).
-    const reply = message.reply_to_message;
-    let threadRootMsgId: number;
+    // 6. Resolve conversation context (previous bot Q&A thread, channel post, replied message, or latest channel post).
+    let threadRootMsgId = message.message_id;
     let channelMessageId: number | null = null;
     let post: ChannelPost | null = null;
     let fallbackPostText: string | null = null;
 
-    const origin = extractChannelForwardOrigin(reply);
-    if (origin && origin.channelChatId === channel.telegramChatId) {
+    if (prevBotInteraction && prevBotInteraction.channelId === channel.id) {
+      threadRootMsgId = prevBotInteraction.threadRootMsgId;
+      channelMessageId = prevBotInteraction.channelMessageId;
+      post =
+        prevBotInteraction.postId !== null
+          ? await this.posts.getById(prevBotInteraction.postId)
+          : null;
+      fallbackPostText = prevBotInteraction.fallbackPostText;
+    } else if (reply) {
       threadRootMsgId = reply.message_id;
-      channelMessageId = origin.channelMessageId;
-      if (channelMessageId === null) {
-        const cached = await this.kv.get<{ channelMessageId: number }>(
-          forwardCacheKey(message.chat.id, reply.message_id),
-        );
-        if (cached && Number.isSafeInteger(cached.channelMessageId)) {
-          channelMessageId = cached.channelMessageId;
+      const origin = extractChannelForwardOrigin(reply);
+      if (origin && origin.channelChatId === channel.telegramChatId) {
+        channelMessageId = origin.channelMessageId;
+        if (channelMessageId === null) {
+          const cached = await this.kv.get<{ channelMessageId: number }>(
+            forwardCacheKey(message.chat.id, reply.message_id),
+          );
+          if (cached && Number.isSafeInteger(cached.channelMessageId)) {
+            channelMessageId = cached.channelMessageId;
+          }
         }
+        if (channelMessageId !== null) {
+          post = await this.posts.getByChannelAndTelegramMessageId(channel.id, channelMessageId);
+        }
+        fallbackPostText = (reply.text ?? reply.caption ?? '').trim() || null;
+      } else {
+        // User replied to another bot message or another group member while addressing OpenGenerate
+        fallbackPostText = (reply.text ?? reply.caption ?? '').trim() || null;
+        const latest = await this.posts.listByChannel(channel.id, 'published', 1, 1);
+        post = latest.items[0] ?? null;
       }
-      if (channelMessageId !== null) {
-        post = await this.posts.getByChannelAndTelegramMessageId(channel.id, channelMessageId);
-      }
-      fallbackPostText = (reply.text ?? reply.caption ?? '').trim() || null;
     } else {
-      const prev = await this.qaRepo.getByBotReplyMessage(message.chat.id, reply.message_id);
-      if (!prev || prev.channelId !== channel.id) {
-        return { status: 'ignored', reason: 'not_post_or_bot_reply' };
+      // Standalone message mentioning OpenGenerate directly in the group
+      const latest = await this.posts.listByChannel(channel.id, 'published', 1, 1);
+      post = latest.items[0] ?? null;
+      if (!post) {
+        fallbackPostText = `Channel: ${channel.title}`;
       }
-      threadRootMsgId = prev.threadRootMsgId;
-      channelMessageId = prev.channelMessageId;
-      post = prev.postId !== null ? await this.posts.getById(prev.postId) : null;
-      fallbackPostText = prev.fallbackPostText;
     }
 
-    if (!post && channel.contentConfig.qaOnlyTrackedPosts) {
+    if (!post && channel.contentConfig.qaOnlyTrackedPosts && !isReplyToBot) {
       return { status: 'ignored', reason: 'untracked_post' };
     }
     if (!post && !fallbackPostText) {
-      return { status: 'ignored', reason: 'no_post_context' };
-    }
-
-    // 6. Validate trigger mode & extract clean question text.
-    const botInfo = await this.getBotInfo();
-    const extracted = extractQuestionText(
-      message,
-      botInfo?.username ?? null,
-      channel.contentConfig.qaTriggerMode,
-    );
-    if (!extracted.matched) {
-      return { status: 'ignored', reason: extracted.reason ?? 'trigger_required' };
+      fallbackPostText = `Channel: ${channel.title}`;
     }
 
     // 7. Verify channel owner's plan entitlement & daily quotas before queueing.
@@ -261,7 +327,8 @@ export class QaService {
     }
 
     // 8. Per-user cooldown & per-channel 1-minute burst protection (KV-backed, portable).
-    const cdKey = userCooldownKey(channel.id, message.from.id);
+    const askerId = isAnonymousGroupAdmin ? channel.ownerUserId : message.from.id;
+    const cdKey = userCooldownKey(channel.id, askerId);
     const onCooldown = await this.kv.get<number>(cdKey);
     if (onCooldown !== null) {
       return { status: 'rate_limited', reason: 'user_cooldown' };
@@ -281,8 +348,12 @@ export class QaService {
       threadRootMsgId,
       channelMessageId,
       postId: post?.id ?? null,
-      askerUserId: message.from.id,
-      askerName: formatAskerName(message.from),
+      askerUserId: askerId,
+      askerName: isAnonymousGroupAdmin
+        ? message.sender_chat && 'title' in message.sender_chat && message.sender_chat.title
+          ? message.sender_chat.title
+          : 'Group Admin'
+        : formatAskerName(message.from),
       questionMessageId: message.message_id,
       questionText: extracted.cleanedQuestion,
       fallbackPostText: post ? null : fallbackPostText,
@@ -471,7 +542,10 @@ export class QaService {
   // ---------------------------------------------------------------------------
 
   async getChannelQaDashboard(actorId: number, channelId: number): Promise<ChannelQaDashboard> {
-    const channel = await this.assertOwnerOrSuperAdmin(actorId, channelId);
+    let channel = await this.assertOwnerOrSuperAdmin(actorId, channelId);
+    if (!channel.linkedChatId) {
+      channel = await this.syncChannelLinkedChat(channel);
+    }
     const [entitlements, stats24h, stats7d] = await Promise.all([
       this.plans.getUserEntitlements(channel.ownerUserId),
       this.qaRepo.summarizeChannel(channel.id, 86_400),
@@ -492,13 +566,38 @@ export class QaService {
   }
 
   /**
+   * Sync the live Telegram `linked_chat_id` for a channel automatically so users never have to
+   * manually re-verify permissions just to detect a newly linked discussion group.
+   */
+  private async syncChannelLinkedChat(channel: Channel): Promise<Channel> {
+    try {
+      const chat = await this.api.call('getChat', { chat_id: channel.telegramChatId });
+      const liveLinked =
+        'linked_chat_id' in chat && typeof chat.linked_chat_id === 'number'
+          ? chat.linked_chat_id
+          : null;
+      if (liveLinked !== channel.linkedChatId) {
+        return (await this.channels.updateLinkedChatId(channel.id, liveLinked)) ?? channel;
+      }
+    } catch (err) {
+      this.logger.debug('qa.sync_linked_chat_failed', {
+        channelId: channel.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    return channel;
+  }
+
+  /**
    * Verify live Telegram membership & send permissions in the channel's linked discussion group.
+   * Always syncs `linked_chat_id` live from Telegram first so newly linked groups work seamlessly.
    */
   async verifyDiscussionGroupAccess(
     actorId: number,
     channelId: number,
   ): Promise<DiscussionGroupStatus> {
-    const channel = await this.assertOwnerOrSuperAdmin(actorId, channelId);
+    let channel = await this.assertOwnerOrSuperAdmin(actorId, channelId);
+    channel = await this.syncChannelLinkedChat(channel);
     if (!channel.linkedChatId) {
       return {
         linked: false,
@@ -508,6 +607,7 @@ export class QaService {
         botIsAdmin: false,
         botCanSendMessages: false,
         error: 'No discussion group is linked to this channel in Telegram.',
+        errorCode: 'no_linked_group',
       };
     }
 
@@ -521,6 +621,7 @@ export class QaService {
         botIsAdmin: false,
         botCanSendMessages: false,
         error: 'Could not retrieve bot identity via getMe.',
+        errorCode: 'bot_identity_failed',
       };
     }
 
@@ -538,6 +639,7 @@ export class QaService {
         botIsAdmin: false,
         botCanSendMessages: false,
         error: `Cannot access discussion group: ${msg}`,
+        errorCode: 'group_inaccessible',
       };
     }
 
@@ -547,11 +649,17 @@ export class QaService {
         user_id: botInfo.id,
       });
       const rights = inspectGroupBotMember(member);
-      const error = !rights.inGroup
-        ? 'Bot is not a member of the linked discussion group. Add the bot to the group.'
+      const errorCode: DiscussionGroupErrorCode | null = !rights.inGroup
+        ? 'bot_not_in_group'
         : !rights.canSend
-          ? 'Bot does not have permission to send messages in the discussion group.'
+          ? 'bot_cannot_send'
           : null;
+      const error =
+        errorCode === 'bot_not_in_group'
+          ? 'Bot is not a member of the linked discussion group. Add the bot to the group.'
+          : errorCode === 'bot_cannot_send'
+            ? 'Bot does not have permission to send messages in the discussion group.'
+            : null;
 
       await this.audit.record({
         actorId,
@@ -574,6 +682,7 @@ export class QaService {
         botIsAdmin: rights.isAdmin,
         botCanSendMessages: rights.canSend,
         error,
+        errorCode,
       };
     } catch (err) {
       const msg = err instanceof TelegramApiError ? err.description : String(err);
@@ -585,6 +694,7 @@ export class QaService {
         botIsAdmin: false,
         botCanSendMessages: false,
         error: `Could not inspect bot permissions in discussion group: ${msg}`,
+        errorCode: 'group_check_failed',
       };
     }
   }

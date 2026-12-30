@@ -109,6 +109,16 @@ describe('Phase 6 PipelineService: pre-filter, AI rules, review workflow, quiet 
           json: async () => ({}) as never,
         };
       }
+      if (!url.startsWith('https://ai.example.com/')) {
+        return {
+          status: 404,
+          ok: false,
+          url,
+          headers: { get: () => null },
+          text: async () => 'Not Found',
+          json: async () => ({}) as never,
+        };
+      }
       aiCallCount++;
       const payload =
         aiScenario === 'ad'
@@ -133,16 +143,27 @@ describe('Phase 6 PipelineService: pre-filter, AI rules, review workflow, quiet 
                 is_ad: false,
                 ad_reason: null,
               }
-            : {
-                title: 'AI Breakthrough Summary',
-                body: '<b>Key highlight:</b> Open-source models reached a new efficiency milestone.',
-                summary: 'Open-source AI milestone.',
-                category: 'AI',
-                hashtags: ['AI', 'OpenSource'],
-                relevance_score: 94,
-                is_ad: false,
-                ad_reason: null,
-              };
+            : aiCallCount > 3
+              ? {
+                  title: 'Midnight Infrastructure Release',
+                  body: '<b>Update:</b> New distributed storage engine cuts midnight backup windows.',
+                  summary: 'Distributed storage backup improvement.',
+                  category: 'Infrastructure',
+                  hashtags: ['Cloud', 'Storage'],
+                  relevance_score: 91,
+                  is_ad: false,
+                  ad_reason: null,
+                }
+              : {
+                  title: 'AI Breakthrough Summary',
+                  body: '<b>Key highlight:</b> Open-source models reached a new efficiency milestone.',
+                  summary: 'Open-source AI milestone.',
+                  category: 'AI',
+                  hashtags: ['AI', 'OpenSource'],
+                  relevance_score: 94,
+                  is_ad: false,
+                  ad_reason: null,
+                };
 
       return {
         status: 200,

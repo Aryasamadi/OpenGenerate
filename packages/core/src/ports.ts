@@ -59,6 +59,8 @@ export interface HttpResponseLike {
   headers: { get(name: string): string | null };
   text(): Promise<string>;
   json<T = unknown>(): Promise<T>;
+  /** Optional binary body reader used for uploading hotlink-protected photos/videos to Telegram. */
+  bytes?(): Promise<Uint8Array>;
 }
 
 export interface HttpRequestInit {

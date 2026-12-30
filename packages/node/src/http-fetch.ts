@@ -90,13 +90,15 @@ export function createNodeFetch(options?: number | NodeFetchOptions): HttpFetch 
         continue;
       }
 
-      const readText = async (): Promise<string> => readLimitedText(res, maxBytes);
+      const readBytes = async (): Promise<Uint8Array> => readLimitedBytes(res, maxBytes);
+      const readText = async (): Promise<string> => new TextDecoder().decode(await readBytes());
       return {
         status: res.status,
         ok: res.ok,
         url: res.url || parsed.href,
         headers: { get: (name: string) => res.headers.get(name) },
         text: readText,
+        bytes: readBytes,
         async json<T = unknown>(): Promise<T> {
           return JSON.parse(await readText()) as T;
         },
@@ -140,14 +142,14 @@ function stripSensitiveHeaders(headers: Record<string, string>): Record<string, 
   return out;
 }
 
-async function readLimitedText(res: Response, maxBytes: number): Promise<string> {
+async function readLimitedBytes(res: Response, maxBytes: number): Promise<Uint8Array> {
   const lenHeader = res.headers.get('content-length');
   if (lenHeader && Number(lenHeader) > maxBytes) {
     await res.body?.cancel().catch(() => undefined);
     throw new Error(`Response exceeds ${maxBytes} byte limit`);
   }
 
-  if (!res.body) return '';
+  if (!res.body) return new Uint8Array(0);
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -174,5 +176,5 @@ async function readLimitedText(res: Response, maxBytes: number): Promise<string>
     combined.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(combined);
+  return combined;
 }

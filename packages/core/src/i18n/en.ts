@@ -1191,6 +1191,53 @@ export const en = {
   toast_wizard_expired: '⚠️ Plan wizard expired. Tap Create Plan to start again.',
   toast_receipt_media_sent: '🖼️ Receipt file sent below.',
   toast_no_media: 'ℹ️ No image or file attached to this receipt.',
+
+  // Discussion Q&A verification & guidance
+  qa_err_no_linked_group:
+    'No discussion group is linked to this channel in Telegram yet.\n\n1) Open your channel settings in Telegram -> Discussion.\n2) Link a group and add this bot to that group.\n3) Tap “Enable Q&A” again.',
+  qa_err_bot_not_in_group:
+    'The discussion group is linked, but the bot is not a member yet.\n\nAdd the bot to your discussion group (and optionally make it admin so mentions always work), then tap “Enable Q&A”.',
+  qa_err_bot_cannot_send:
+    'The bot is in your discussion group but cannot send messages.\n\nGrant the bot permission to send messages in the group settings, then try again.',
+  qa_err_group_inaccessible:
+    'Could not inspect the linked discussion group. Make sure the bot is a member of the group and try again.',
+  qa_group_privacy_tip:
+    '⚠️ Member (disable Group Privacy in @BotFather or make bot Admin so OpenGenerate mentions always arrive)',
+
+  // Encryption errors (user vs super_admin)
+  err_encryption_missing_user:
+    'Secure API key storage is not configured on this server yet. Please notify the bot administrator.',
+  err_encryption_missing_admin:
+    '⚠️ Encryption key (ENCRYPTION_KEY) is not configured on this deployment.\n\nHow to fix:\n1) Run <code>pnpm keygen</code> to generate a 256-bit key.\n2) Put <code>ENCRYPTION_KEY=&lt;your_key&gt;</code> in <code>.env</code>.\n3) Rebuild and redeploy (<code>pnpm build:tgcloud</code> &amp; <code>npx tgcloud push</code>).',
+  err_encryption_decrypt_user:
+    'Could not read the saved API key because the server encryption settings changed. Please re-enter your API key or notify the administrator.',
+  err_encryption_decrypt_admin:
+    '⚠️ Failed to decrypt stored secret: ENCRYPTION_KEY does not match the key used when the secret was saved.\n\nRestore the original ENCRYPTION_KEY (or use versioned rotation <code>v2:NEW,v1:OLD</code>) and redeploy, or ask users to re-save their API key.',
+  err_encryption_encrypt_user:
+    'Could not securely encrypt the credential right now. Please try again or contact the administrator.',
+  err_encryption_encrypt_admin:
+    '⚠️ Encryption failed unexpectedly. Verify that ENCRYPTION_KEY is a valid 32-byte key (base64url/base64/hex) and redeploy.',
+
+  // Localized status/media/fallback labels
+  unknown_error: 'An unexpected error occurred.',
+  pip_status_pending_review: 'Pending Review',
+  pip_status_approved: 'Approved',
+  pip_status_scheduled: 'Scheduled',
+  pip_status_publishing: 'Publishing',
+  pip_status_published: 'Published',
+  pip_status_uncertain: 'Uncertain Delivery',
+  pip_status_failed: 'Failed',
+  pip_status_rejected: 'Rejected',
+  pip_status_deleted: 'Deleted',
+  pip_media_photo: 'Photo',
+  pip_media_video: 'Video',
+  pip_media_text: 'Text only',
+  pip_ad_flagged_default: 'Flagged by AI',
+  pip_e2e_ad_clean: '✅ Clean',
+  pip_e2e_ad_yes: '⚠️ Ad ({reason})',
+  pip_e2e_keyword_blocked: '🚫 Blocked keyword «{keyword}»',
+  bil_target_plan: 'Plan #{id}',
+  bil_target_topup: 'Wallet Top-Up',
 } as const;
 
 export type MessageKey = keyof typeof en;

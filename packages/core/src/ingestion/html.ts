@@ -86,40 +86,88 @@ export function parseAttributes(attrText: string): Record<string, string> {
   return attrs;
 }
 
+const JUNK_IMAGE_PATH_RE =
+  /(?:\/(?:pixel|spacer|blank|1x1|favicon|apple-touch-icon|gravatar|avatar|emoji|smiley|sprite|badge|placeholder|no[-_]?image|default[-_]?thumb|share[-_]?icon|social[-_]?icon|site[-_]?logo|header[-_]?logo|footer[-_]?logo)(?:[./_-]|$)|\/logo(?:[-_][a-z0-9]+)?\.(?:png|jpe?g|webp|gif)(?:\?|$)|\/wp-includes\/images\/|s\.w\.org\/images\/core\/emoji\/)/i;
+
+const UNSUPPORTED_IMAGE_EXT_RE = /\.(?:svg|ico|cur|bmp|tiff?)(?:\?|$)/i;
+const DIRECT_VIDEO_URL_RE = /\.(?:mp4|mov|m4v|webm)(?:\?|$)/i;
+const TINY_DIM_QUERY_RE = /(?:^|[?&])(?:w|width|h|height|size|s)=(?:[1-9]|[1-8]\d)(?:&|$)/i;
+
+/**
+ * Filter out non-editorial / Telegram-incompatible media URLs (SVGs, favicons, logos,
+ * avatars, emojis, tracking pixels, placeholders, tiny thumbnails, or non-direct video pages).
+ */
+export function isUsableMediaUrl(
+  url: string,
+  type: 'image' | 'video',
+  opts?: { allowNonExtVideo?: boolean; alt?: string },
+): boolean {
+  if (!url || !/^https?:\/\//i.test(url)) return false;
+  if (type === 'image') {
+    if (UNSUPPORTED_IMAGE_EXT_RE.test(url)) return false;
+    if (JUNK_IMAGE_PATH_RE.test(url)) return false;
+    if (TINY_DIM_QUERY_RE.test(url)) return false;
+    if (opts?.alt && /^(?:logo|icon|avatar|favicon|spacer|pixel)$/i.test(opts.alt.trim())) {
+      return false;
+    }
+    return true;
+  }
+  // Telegram sendVideo requires a direct video file (mp4/mov/m4v/webm), not an HTML watch page.
+  if (DIRECT_VIDEO_URL_RE.test(url)) return true;
+  if (opts?.allowNonExtVideo && !/\.(?:html?|php|aspx?|jsp)(?:\?|$)/i.test(url)) {
+    return !/(?:youtube\.com\/watch|youtu\.be\/|vimeo\.com\/\d+|aparat\.com\/v\/)/i.test(url);
+  }
+  return false;
+}
+
 /** Extract resolved `<img>` and `<video>` media URLs from an HTML fragment. */
 export function extractMediaFromHtml(html: string, baseUrl: string, limit = 10): MediaAttachment[] {
   const out: MediaAttachment[] = [];
   const seen = new Set<string>();
 
-  const push = (type: 'image' | 'video', rawUrl: string | undefined, alt?: string) => {
+  const push = (
+    type: 'image' | 'video',
+    rawUrl: string | undefined,
+    alt?: string,
+    allowNonExtVideo = false,
+  ) => {
     if (!rawUrl || out.length >= limit) return;
     const resolved = resolveHttpUrl(baseUrl, rawUrl);
     if (!resolved || seen.has(resolved)) return;
-    // Skip tiny tracking pixels or data URIs
-    if (/\/(?:pixel|spacer|blank|1x1)\.(?:gif|png)$/i.test(resolved)) return;
+    if (!isUsableMediaUrl(resolved, type, { alt, allowNonExtVideo })) return;
     seen.add(resolved);
     out.push(alt ? { type, url: resolved, alt } : { type, url: resolved });
   };
 
   const pickFromSrcset = (raw: string | undefined): string | undefined => {
     if (!raw) return undefined;
-    const candidates = raw
-      .split(',')
-      .map((part) => part.trim().split(/\s+/)[0])
-      .filter((u): u is string => Boolean(u && !u.startsWith('data:')));
-    return candidates[candidates.length - 1] ?? candidates[0];
+    let bestUrl: string | undefined;
+    let bestScore = -1;
+    for (const part of raw.split(',')) {
+      const tokens = part.trim().split(/\s+/);
+      const u = tokens[0];
+      if (!u || u.startsWith('data:')) continue;
+      const desc = tokens[1] ?? '';
+      const wMatch = /^(\d+)w$/i.exec(desc);
+      const xMatch = /^(\d+(?:\.\d+)?)x$/i.exec(desc);
+      const score = wMatch ? Number(wMatch[1]) : xMatch ? Number(xMatch[1]) * 400 : 1;
+      if (score >= bestScore) {
+        bestScore = score;
+        bestUrl = u;
+      }
+    }
+    return bestUrl;
   };
 
-  for (const m of html.matchAll(/<img\b([^>]*)>/gi)) {
+  for (const m of html.matchAll(/<video\b([^>]*)>([\s\S]*?)<\/video>/gi)) {
     const attrs = parseAttributes(m[1] ?? '');
-    const src =
-      attrs['data-src'] ||
-      attrs['data-original'] ||
-      attrs['data-lazy-src'] ||
-      pickFromSrcset(attrs['data-srcset']) ||
-      pickFromSrcset(attrs.srcset) ||
-      attrs.src;
-    push('image', src, attrs.alt || undefined);
+    if (attrs.src) push('video', attrs.src, undefined, true);
+    for (const sm of (m[2] ?? '').matchAll(/<source\b([^>]*)>/gi)) {
+      const sAttrs = parseAttributes(sm[1] ?? '');
+      const isVidMime = (sAttrs.type ?? '').toLowerCase().startsWith('video/');
+      if (sAttrs.src) push('video', sAttrs.src, undefined, isVidMime);
+    }
+    if (attrs.poster) push('image', attrs.poster);
   }
 
   for (const m of html.matchAll(/<picture\b[^>]*>([\s\S]*?)<\/picture>/gi)) {
@@ -130,14 +178,21 @@ export function extractMediaFromHtml(html: string, baseUrl: string, limit = 10):
     }
   }
 
-  for (const m of html.matchAll(/<video\b([^>]*)>([\s\S]*?)<\/video>/gi)) {
+  for (const m of html.matchAll(/<img\b([^>]*)>/gi)) {
     const attrs = parseAttributes(m[1] ?? '');
-    if (attrs.src) push('video', attrs.src);
-    for (const sm of (m[2] ?? '').matchAll(/<source\b([^>]*)>/gi)) {
-      const sAttrs = parseAttributes(sm[1] ?? '');
-      if (sAttrs.src) push('video', sAttrs.src);
+    const w = attrs.width ? Number.parseInt(attrs.width, 10) : Number.NaN;
+    const h = attrs.height ? Number.parseInt(attrs.height, 10) : Number.NaN;
+    if ((Number.isFinite(w) && w > 0 && w < 100) || (Number.isFinite(h) && h > 0 && h < 100)) {
+      continue;
     }
-    if (attrs.poster) push('image', attrs.poster);
+    const src =
+      pickFromSrcset(attrs['data-srcset']) ||
+      pickFromSrcset(attrs.srcset) ||
+      attrs['data-src'] ||
+      attrs['data-original'] ||
+      attrs['data-lazy-src'] ||
+      attrs.src;
+    push('image', src, attrs.alt || undefined);
   }
 
   return out;
@@ -384,6 +439,7 @@ function extractPageMetadata(html: string, baseUrl: string): PageMetadata {
     if (!raw) return;
     const resolved = resolveHttpUrl(baseUrl, raw);
     if (!resolved || seenMedia.has(resolved)) return;
+    if (!isUsableMediaUrl(resolved, type)) return;
     seenMedia.add(resolved);
     media.push({ type, url: resolved });
   };

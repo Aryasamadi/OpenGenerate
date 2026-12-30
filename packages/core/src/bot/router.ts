@@ -5,6 +5,7 @@ import type {
   PreCheckoutQuery,
   User as TgUser,
 } from '@grammyjs/types';
+import { localizeDomainError } from '../i18n/error-localizer.js';
 import {
   ALL_MESSAGE_KEYS,
   createTranslator,
@@ -647,8 +648,21 @@ export class BotRouter {
           toast = undefined;
           alert = false;
         } else {
-          toast = err.message;
-          alert = true;
+          const localized = localizeDomainError(err, tr, locale, {
+            isSuperAdmin: user.role === 'super_admin',
+          });
+          const isHtmlAdminNotice =
+            typeof err.details?.errorKey === 'string' &&
+            err.details.errorKey.startsWith('encryption_') &&
+            user.role === 'super_admin';
+          if (isHtmlAdminNotice) {
+            view = renderNotice(localized, tr);
+            toast = localized.replace(/<[^>]+>/g, '').slice(0, 190);
+            alert = true;
+          } else {
+            toast = localized.replace(/<[^>]+>/g, '').slice(0, 195);
+            alert = true;
+          }
         }
       } else {
         this.ctx.logger.error('callback.error', {
@@ -1202,17 +1216,29 @@ export class BotRouter {
           );
           return;
         }
+        const localized = localizeDomainError(err, tr, locale, {
+          isSuperAdmin: user.role === 'super_admin',
+        });
+        const isPreformattedHtml =
+          typeof err.details?.errorKey === 'string' &&
+          err.details.errorKey.startsWith('encryption_') &&
+          user.role === 'super_admin';
         if (err.code !== 'VALIDATION') {
           await this.dialogs.clear(user.id);
-          await this.panel.render(user, chatId, renderNotice(`⚠️ ${escapeHtml(err.message)}`, tr), {
-            mode: 'fresh',
-          });
+          await this.panel.render(
+            user,
+            chatId,
+            renderNotice(isPreformattedHtml ? localized : `⚠️ ${escapeHtml(localized)}`, tr),
+            {
+              mode: 'fresh',
+            },
+          );
           return;
         }
         await this.panel.render(
           user,
           chatId,
-          renderPrompt(tr('validation_error', { error: err.message }), tr, cancelTarget),
+          renderPrompt(tr('validation_error', { error: localized }), tr, cancelTarget),
           { mode: 'fresh' },
         );
         return;

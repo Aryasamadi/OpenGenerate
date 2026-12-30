@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateTgcloudSchema, SecretBox } from '@opengenerate/core';
@@ -6,12 +6,33 @@ import { build } from 'esbuild';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(HERE, '..');
+const REPO_ROOT = resolve(PKG_ROOT, '..', '..');
 const OUT_ROOT = resolve(PKG_ROOT, 'tgcloud-out');
 
 /** Telegram Serverless hard limit per module (1 MiB). */
 export const MAX_MODULE_BYTES = 1_048_576;
 /** Warn when a module uses more than this share of the limit. */
 export const WARN_RATIO = 0.9;
+
+/** Parse simple KEY=VALUE pairs from a `.env` file without mutating process.env. */
+export function parseDotEnvFile(filePath: string): Record<string, string> {
+  if (!existsSync(filePath)) return {};
+  const out: Record<string, string> = {};
+  const content = readFileSync(filePath, 'utf8');
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    let val = line.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (key) out[key] = val;
+  }
+  return out;
+}
 
 /** Fail if any emitted .js module exceeds the platform limit; returns a size table. */
 export function checkModuleSizes(
@@ -45,7 +66,7 @@ function parseSuperAdminIds(raw: string | undefined): number[] {
 export async function buildTgCloudTarget(
   outRoot = OUT_ROOT,
   env: NodeJS.ProcessEnv = process.env,
-): Promise<{ outRoot: string; files: string[] }> {
+): Promise<{ outRoot: string; files: string[]; hasEncryptionKey: boolean }> {
   const tgDir = join(outRoot, 'tgcloud');
   rmSync(outRoot, { recursive: true, force: true });
   mkdirSync(join(tgDir, 'handlers'), { recursive: true });
@@ -80,7 +101,17 @@ export async function buildTgCloudTarget(
   const logLevel = env.LOG_LEVEL ?? 'info';
   const encryptionKey = env.ENCRYPTION_KEY?.trim() || undefined;
   if (encryptionKey) {
-    SecretBox.fromBase64Key(encryptionKey); // fail fast on malformed key
+    try {
+      SecretBox.fromConfigString(encryptionKey); // fail fast on malformed key (never log key!)
+    } catch (err) {
+      throw new Error(
+        `Invalid ENCRYPTION_KEY for tgcloud build: ${err instanceof Error ? err.message : 'malformed key'}. Generate a valid 256-bit key with: pnpm keygen`,
+      );
+    }
+  } else if (env.TGCLOUD_REQUIRE_ENCRYPTION_KEY === 'true') {
+    throw new Error(
+      'ENCRYPTION_KEY is required when TGCLOUD_REQUIRE_ENCRYPTION_KEY=true. Generate one with `pnpm keygen` and set ENCRYPTION_KEY in .env or environment.',
+    );
   }
   writeFileSync(
     join(tgDir, 'lib', 'runtime.js'),
@@ -147,6 +178,7 @@ export async function buildTgCloudTarget(
   );
 
   // 6. Flat tasks/ — bounded job pump + due source scheduling + hourly maintenance.
+  //    Isolate scheduling errors so urgent queued jobs (e.g. group Q&A replies) are never blocked.
   writeFileSync(
     join(tgDir, 'tasks', 'pump.js'),
     [
@@ -155,8 +187,8 @@ export async function buildTgCloudTarget(
       'const BATCH_SIZE = 5;',
       'export default async function () {',
       '  const app = getApp();',
-      '  await app.scheduleDueSources();',
-      '  await app.schedulePipeline();',
+      '  try { await app.scheduleDueSources(); } catch (e) { app.logger.warn("pump.schedule_sources_failed", { error: String(e) }); }',
+      '  try { await app.schedulePipeline(); } catch (e) { app.logger.warn("pump.schedule_pipeline_failed", { error: String(e) }); }',
       '  const res = await app.tickJobs({ batchSize: BATCH_SIZE, leaseSeconds: 90 });',
       '  if (res.claimed >= BATCH_SIZE) {',
       "    await tasks.enqueue('pump', {});",
@@ -210,7 +242,7 @@ export async function buildTgCloudTarget(
     'tgcloud/tasks/maintenance.js',
   ];
   checkModuleSizes(outRoot, files);
-  return { outRoot, files };
+  return { outRoot, files, hasEncryptionKey: Boolean(encryptionKey) };
 }
 
 /** Reject any bare specifier other than `sdk`/`sdk/*` or Node-only imports. */
@@ -231,12 +263,25 @@ export function validateTgCloudBundle(code: string): void {
 
 // Run when invoked directly via `tsx src/build.ts`
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
-  buildTgCloudTarget()
-    .then(({ outRoot, files }) => {
+  // Automatically read repo-root .env defaults (never overriding explicit process.env vars)
+  const dotEnv = parseDotEnvFile(join(REPO_ROOT, '.env'));
+  const mergedEnv: NodeJS.ProcessEnv = { ...dotEnv, ...process.env };
+
+  buildTgCloudTarget(OUT_ROOT, mergedEnv)
+    .then(({ outRoot, files, hasEncryptionKey }) => {
       console.log(`Built Telegram Serverless bundle in ${outRoot} (${files.length} files):`);
       for (const { file, bytes } of checkModuleSizes(outRoot, files)) {
         const warn = bytes > MAX_MODULE_BYTES * WARN_RATIO ? '  ⚠ near limit' : '';
         console.log(`  - ${file} ${bytes} B${warn}`);
+      }
+      if (!hasEncryptionKey) {
+        console.warn(
+          '\n⚠️  WARNING: ENCRYPTION_KEY is NOT set in environment or .env!\n' +
+            '   Encrypted AI API keys & source credentials will FAIL on Telegram Serverless until you set ENCRYPTION_KEY and rebuild.\n' +
+            '   Run `pnpm keygen`, put ENCRYPTION_KEY=<key> in .env (or env), then re-run `pnpm build:tgcloud && npx tgcloud push`.\n',
+        );
+      } else {
+        console.log('  🔐 ENCRYPTION_KEY: configured & validated (AES-256-GCM ready)');
       }
     })
     .catch((err) => {

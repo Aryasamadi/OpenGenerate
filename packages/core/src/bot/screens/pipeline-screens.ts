@@ -124,6 +124,35 @@ export function renderChannelPostsList(
   return { text: `${title}\n${summary}${empty}`, keyboard: rows };
 }
 
+function postStatusLabel(status: PostStatus, tr: Translator): string {
+  switch (status) {
+    case 'pending_review':
+      return tr('pip_status_pending_review');
+    case 'approved':
+      return tr('pip_status_approved');
+    case 'scheduled':
+      return tr('pip_status_scheduled');
+    case 'publishing':
+      return tr('pip_status_publishing');
+    case 'published':
+      return tr('pip_status_published');
+    case 'uncertain':
+      return tr('pip_status_uncertain');
+    case 'failed':
+      return tr('pip_status_failed');
+    case 'rejected':
+      return tr('pip_status_rejected');
+    case 'deleted':
+      return tr('pip_status_deleted');
+  }
+}
+
+function postMediaLabel(mediaType: 'photo' | 'video' | null, tr: Translator): string {
+  if (mediaType === 'photo') return tr('pip_media_photo');
+  if (mediaType === 'video') return tr('pip_media_video');
+  return tr('pip_media_text');
+}
+
 export function renderPostDetail(
   post: ChannelPost,
   channel: Channel,
@@ -133,16 +162,16 @@ export function renderPostDetail(
   let meta = tr('pip_detail_meta', {
     id: post.id,
     channel: channel.title,
-    status: `${postStatusIcon(post.status)} ${post.status}`,
+    status: `${postStatusIcon(post.status)} ${postStatusLabel(post.status, tr)}`,
     score: post.relevanceScore,
     category: post.category ?? '—',
-    media: post.mediaType ?? 'text',
+    media: postMediaLabel(post.mediaType, tr),
     model: post.aiModelId ?? '—',
     sched: formatUnix(post.publishedAt ?? post.scheduledFor),
   });
 
   if (post.isAd) {
-    meta += tr('pip_detail_ad_flag', { reason: post.adReason ?? 'AI flagged' });
+    meta += tr('pip_detail_ad_flag', { reason: post.adReason ?? tr('pip_ad_flagged_default') });
   }
   if (post.telegramMessageId !== null) {
     meta += tr('pip_detail_tg_msg', { msgId: post.telegramMessageId });
@@ -206,10 +235,10 @@ export function renderPostDetail(
 export function renderEndToEndTestResult(res: EndToEndTestResult, tr: Translator): ScreenView {
   const title = tr('pip_e2e_title', { title: res.channel.title });
   const adFlag = res.blockedKeyword
-    ? `🚫 Keyword "${res.blockedKeyword}"`
+    ? tr('pip_e2e_keyword_blocked', { keyword: res.blockedKeyword })
     : res.isAd
-      ? `⚠️ YES (${res.adReason ?? 'ad'})`
-      : '✅ Clean';
+      ? tr('pip_e2e_ad_yes', { reason: res.adReason ?? tr('pip_ad_flagged_default') })
+      : tr('pip_e2e_ad_clean');
   const decision = res.wouldPublish ? tr('pip_e2e_pass') : tr('pip_e2e_filter');
 
   const meta = tr(
@@ -377,7 +406,7 @@ export function renderChannelDiagnosticQuickReport(
       const stageName = diagStageLabel(failedStage.key, tr);
       const reason = failedStage.code
         ? diagFailureReason(failedStage.code, tr)
-        : escapeHtml(failedStage.detail ?? 'Unknown error');
+        : escapeHtml(failedStage.detail ?? tr('unknown_error'));
       lines.push(`<blockquote><b>${stageName}:</b>\n${reason}</blockquote>`);
     }
   }

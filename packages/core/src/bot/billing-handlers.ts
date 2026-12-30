@@ -500,13 +500,17 @@ export class BillingBotHandlers {
       case 'rcv': {
         const id = parsePosInt(parts[2], 0);
         const receipt = await this.deps.billing.getReceiptForAdmin(admin.id, id);
-        const target = receipt.planId ? `Plan #${receipt.planId}` : 'Wallet Top-Up';
+        const target = receipt.planId
+          ? tr('bil_target_plan', { id: receipt.planId })
+          : tr('bil_target_topup');
         return { view: renderAdminReceiptDetail(receipt, target, tr) };
       }
       case 'rcimg': {
         const id = parsePosInt(parts[2], 0);
         const receipt = await this.deps.billing.getReceiptForAdmin(admin.id, id);
-        const target = receipt.planId ? `Plan #${receipt.planId}` : 'Wallet Top-Up';
+        const target = receipt.planId
+          ? tr('bil_target_plan', { id: receipt.planId })
+          : tr('bil_target_topup');
         if (receipt.fileId) {
           try {
             await this.deps.api.call('sendPhoto', {
@@ -536,7 +540,9 @@ export class BillingBotHandlers {
         if (out.referralReward) {
           await this.notifyReferrer(out.referralReward.referrerId, out.referralReward.rewardAmount);
         }
-        const target = out.receipt.planId ? `Plan #${out.receipt.planId}` : 'Wallet Top-Up';
+        const target = out.receipt.planId
+          ? tr('bil_target_plan', { id: out.receipt.planId })
+          : tr('bil_target_topup');
         return {
           view: renderAdminReceiptDetail(out.receipt, target, tr),
           toast: tr('admin_receipt_approved_toast'),
@@ -968,7 +974,9 @@ export class BillingBotHandlers {
           rejected.amount,
           rejected.reviewNote,
         );
-        const target = rejected.planId ? `Plan #${rejected.planId}` : 'Wallet Top-Up';
+        const target = rejected.planId
+          ? tr('bil_target_plan', { id: rejected.planId })
+          : tr('bil_target_topup');
         return renderAdminReceiptDetail(rejected, target, tr);
       }
 

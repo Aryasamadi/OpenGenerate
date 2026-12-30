@@ -417,6 +417,14 @@ export class ChannelRepository {
     ]);
   }
 
+  async updateLinkedChatId(id: number, linkedChatId: number | null): Promise<Channel | null> {
+    const res = await this.db.run(
+      'UPDATE channels SET linked_chat_id = ?, updated_at = ? WHERE id = ? RETURNING *',
+      [linkedChatId, this.clock.now(), id],
+    );
+    return res.rows[0] ? toChannel(res.rows[0] as unknown as ChannelRow) : null;
+  }
+
   async updateConfig(
     id: number,
     patch: Partial<{

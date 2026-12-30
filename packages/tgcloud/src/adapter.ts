@@ -134,6 +134,10 @@ const tgcloudFetch: HttpFetch = async (
     headers: { get: (name: string) => res.headers.get(name) },
     text: () => res.text(),
     json: <T = unknown>() => res.json() as Promise<T>,
+    bytes:
+      typeof res.arrayBuffer === 'function'
+        ? async () => new Uint8Array(await res.arrayBuffer!())
+        : undefined,
   };
 };
 
@@ -156,7 +160,7 @@ export function createTgCloudApp(config: TgCloudDeployConfig): OpenGenerateApp {
     fetch: tgcloudFetch,
     kv: tgcloudKv,
     kicker: tgcloudKicker,
-    secretBox: config.encryptionKey ? SecretBox.fromBase64Key(config.encryptionKey) : undefined,
+    secretBox: config.encryptionKey ? SecretBox.fromConfigString(config.encryptionKey) : undefined,
     logger: createConsoleLogger(config.logLevel, { runtime: 'tgcloud' }),
     superAdminIds: config.superAdminIds,
   });

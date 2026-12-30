@@ -4,6 +4,7 @@ import {
   fetchAndExtractSource,
   safeCanonicalizeUrl,
 } from '../ingestion/fetcher.js';
+import { findDuplicateStory, type StoryComparable } from '../ingestion/similarity.js';
 import {
   type ExtractedItem,
   type MediaAttachment,
@@ -427,11 +428,20 @@ export class SourceService {
         ...source.config,
         // Keep interactive test-run snappy on both Node & Telegram Serverless
         maxItemsPerPoll: Math.min(source.config.maxItemsPerPoll, 15),
-        maxFullArticleFetches: Math.min(source.config.maxFullArticleFetches, 2),
+        maxFullArticleFetches: Math.min(source.config.maxFullArticleFetches, 4),
       },
       credentials: creds,
       allowPrivateUrls: this.allowPrivateUrls,
     });
+
+    const recentComparable: StoryComparable[] = (
+      await this.items.listRecentByChannel(source.channelId, 14 * 86_400, 80)
+    ).map((r) => ({
+      title: r.title,
+      bodyText: r.bodyText,
+      summary: r.summary,
+      canonicalUrl: r.canonicalUrl,
+    }));
 
     const samples: SourceTestSample[] = [];
     let newCount = 0;
@@ -439,23 +449,34 @@ export class SourceService {
     const batchDedupe = new Set<string>();
 
     for (const item of extracted.items) {
+      const canonicalUrl = safeCanonicalizeUrl(item.url);
       const dedupeHash = await computeDedupeHash(item);
       const contentHash = await computeContentHash(item.title, item.bodyText);
+      const candidate: StoryComparable = {
+        title: item.title,
+        bodyText: item.bodyText,
+        summary: item.summary,
+        canonicalUrl,
+      };
       const isDup =
         batchDedupe.has(dedupeHash) ||
         (await this.items.existsByDedupeHash(source.channelId, dedupeHash)) ||
         (contentHash !== null &&
-          (await this.items.existsByContentHash(source.channelId, contentHash)));
+          (await this.items.existsByContentHash(source.channelId, contentHash))) ||
+        findDuplicateStory(candidate, recentComparable) !== null;
       batchDedupe.add(dedupeHash);
 
       if (isDup) duplicateCount++;
-      else newCount++;
+      else {
+        newCount++;
+        recentComparable.push(candidate);
+      }
 
       if (samples.length < 5) {
         const fullBody = (item.bodyText || item.summary || '').trim();
         samples.push({
           title: item.title,
-          url: safeCanonicalizeUrl(item.url),
+          url: canonicalUrl,
           bodyPreview: fullBody.slice(0, 140),
           fullBodyText: fullBody.slice(0, 6000),
           mediaCount: item.media.length,
@@ -665,14 +686,34 @@ export class SourceService {
     let insertedCount = 0;
     let duplicateCount = 0;
 
-    for (const item of extracted) {
+    // Prioritize freshest items first when publication timestamps exist.
+    const ordered = [...extracted].sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0));
+    const recentComparable: StoryComparable[] = (
+      await this.items.listRecentByChannel(channelId, 14 * 86_400, 80)
+    ).map((r) => ({
+      title: r.title,
+      bodyText: r.bodyText,
+      summary: r.summary,
+      canonicalUrl: r.canonicalUrl,
+    }));
+
+    for (const item of ordered) {
       const canonicalUrl = safeCanonicalizeUrl(item.url);
       const dedupeHash = await computeDedupeHash(item);
       const contentHash = await computeContentHash(item.title, item.bodyText);
+      const candidate: StoryComparable = {
+        title: item.title,
+        bodyText: item.bodyText,
+        summary: item.summary,
+        canonicalUrl,
+      };
 
-      // Secondary cross-source syndication check within the same channel
-      const isCrossSourceDuplicate =
+      // Secondary cross-source syndication & semantic near-duplicate check within the same channel
+      const isExactContentDup =
         contentHash !== null && (await this.items.existsByContentHash(channelId, contentHash));
+      const isSemanticDup =
+        !isExactContentDup && findDuplicateStory(candidate, recentComparable) !== null;
+      const isCrossSourceDuplicate = isExactContentDup || isSemanticDup;
 
       const status: ContentItemStatus = isCrossSourceDuplicate ? 'duplicate' : 'discovered';
       const res = await this.items.insertIfNew({
@@ -696,6 +737,7 @@ export class SourceService {
         duplicateCount++;
       } else {
         insertedCount++;
+        recentComparable.push(candidate);
       }
     }
 
@@ -726,6 +768,7 @@ export class SourceService {
   }
 
   async pruneStaleItems(): Promise<number> {
+    await this.items.resetStuckProcessing(600);
     return this.items.pruneStale();
   }
 
@@ -755,9 +798,16 @@ export class SourceService {
       throw new DomainError(
         'CONFLICT',
         'ENCRYPTION_KEY is not configured on this instance. Set ENCRYPTION_KEY before saving encrypted source credentials.',
+        { errorKey: 'encryption_key_missing' },
       );
     }
-    return this.secretBox.encrypt(JSON.stringify(creds), sourceAad(channelId));
+    try {
+      return await this.secretBox.encrypt(JSON.stringify(creds), sourceAad(channelId));
+    } catch {
+      throw new DomainError('CONFLICT', 'Failed to encrypt source credentials.', {
+        errorKey: 'encryption_encrypt_failed',
+      });
+    }
   }
 
   private async decryptCredentials(
@@ -769,9 +819,18 @@ export class SourceService {
       throw new DomainError(
         'CONFLICT',
         'Cannot decrypt source credentials: ENCRYPTION_KEY is not configured.',
+        { errorKey: 'encryption_key_missing' },
       );
     }
-    const raw = await this.secretBox.decrypt(envelope, sourceAad(channelId));
-    return JSON.parse(raw) as SourceCredentials;
+    try {
+      const raw = await this.secretBox.decrypt(envelope, sourceAad(channelId));
+      return JSON.parse(raw) as SourceCredentials;
+    } catch {
+      throw new DomainError(
+        'CONFLICT',
+        'Cannot decrypt source credentials: ENCRYPTION_KEY mismatch or corrupted data.',
+        { errorKey: 'encryption_decrypt_failed' },
+      );
+    }
   }
 }

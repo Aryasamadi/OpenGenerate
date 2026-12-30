@@ -227,7 +227,7 @@ describe('Phase 7 Bot Flows: Discussion Q&A Hub, Settings, Group Check, Dry-Run,
     expect(sent.at(-1)?.text).toContain('پاسخ هوشمند');
     expect(sent.some((m) => m.chatId === -100888)).toBe(false);
 
-    // 5. Real Telegram Update from linked discussion group (-100888) replying to post #301 with Persian ؟
+    // 5. Real Telegram Update from linked discussion group (-100888) addressing OpenGenerate
     await app.handleUpdate({
       update_id: updId++,
       message: {
@@ -235,7 +235,7 @@ describe('Phase 7 Bot Flows: Discussion Q&A Hub, Settings, Group Check, Dry-Run,
         date: clock.now(),
         chat: { id: -100888, type: 'supergroup', title: 'AI News Discussion' },
         from: { id: 7771, is_bot: false, first_name: 'Kian', username: 'kian_dev' },
-        text: 'این ویژگی بکاپ زنده چطور کار میکنه؟',
+        text: 'OpenGenerate این ویژگی بکاپ زنده چطور کار میکنه؟',
         reply_to_message: {
           message_id: 9001,
           date: clock.now(),

@@ -3,6 +3,8 @@ import type { QaTriggerMode } from '../storage/phase3-repositories.js';
 
 /** Telegram system account ID used for auto-forwarded channel posts. */
 export const TELEGRAM_SERVICE_USER_ID = 777000;
+/** Telegram anonymous group admin pseudo-user ID (`@GroupAnonymousBot`). */
+export const TELEGRAM_ANONYMOUS_ADMIN_ID = 1087968824;
 
 export interface ChannelForwardOrigin {
   channelChatId: number;
@@ -13,6 +15,8 @@ export interface ExtractedQuestion {
   matched: boolean;
   cleanedQuestion: string;
   usedExplicitTrigger: boolean;
+  /** True when the message explicitly mentions `OpenGenerate`, `@<botUsername>`, or `/ask`. */
+  mentionedBot: boolean;
   reason?: 'empty' | 'too_short' | 'other_command' | 'trigger_required';
 }
 
@@ -70,9 +74,10 @@ function escapeRegExp(literal: string): string {
 }
 
 /**
- * Parse and validate an incoming discussion-group reply against channel `qaTriggerMode`.
- * - Ignores empty messages, sticker/emoji-only reactions, and unrelated moderation commands.
- * - Accepts `/ask`, `/ask@botusername`, `@botusername`, or trailing `?`/`؟` as explicit triggers.
+ * Parse and validate an incoming group message.
+ * - Detects explicit mentions of `OpenGenerate` (case-insensitive, with or without `@`, or Persian
+ *   `اوپن‌جنریت` / `اوپن جنریت`), `@<botUsername>`, or `/ask`.
+ * - Ignores empty messages, sticker/emoji-only reactions, and unrelated group commands.
  * - Strips trigger prefixes/mentions so the LLM receives a clean user question.
  */
 export function extractQuestionText(
@@ -82,11 +87,18 @@ export function extractQuestionText(
 ): ExtractedQuestion {
   const raw = (message.text ?? message.caption ?? '').trim();
   if (!raw) {
-    return { matched: false, cleanedQuestion: '', usedExplicitTrigger: false, reason: 'empty' };
+    return {
+      matched: false,
+      cleanedQuestion: '',
+      usedExplicitTrigger: false,
+      mentionedBot: false,
+      reason: 'empty',
+    };
   }
 
   let working = raw;
   let usedExplicitTrigger = false;
+  let mentionedBot = false;
 
   // Handle slash commands: allow `/ask` (optionally with `@botUsername`), ignore other group bot commands.
   if (working.startsWith('/')) {
@@ -96,6 +108,7 @@ export function extractQuestionText(
         matched: false,
         cleanedQuestion: '',
         usedExplicitTrigger: false,
+        mentionedBot: false,
         reason: 'other_command',
       };
     }
@@ -106,6 +119,7 @@ export function extractQuestionText(
         matched: false,
         cleanedQuestion: '',
         usedExplicitTrigger: false,
+        mentionedBot: false,
         reason: 'other_command',
       };
     }
@@ -114,24 +128,54 @@ export function extractQuestionText(
         matched: false,
         cleanedQuestion: '',
         usedExplicitTrigger: false,
+        mentionedBot: false,
         reason: 'other_command',
       };
     }
     usedExplicitTrigger = true;
+    mentionedBot = true;
     working = (cmdMatch[3] ?? '').trim();
+  }
+
+  // Check Telegram mention entities (handles exact @botUsername or @OpenGenerate anywhere in text)
+  const entities = message.entities ?? message.caption_entities ?? [];
+  for (const ent of entities) {
+    if (ent.type === 'mention') {
+      const slice = raw.slice(ent.offset, ent.offset + ent.length).toLowerCase();
+      if (
+        (botUsername && slice === `@${botUsername.toLowerCase()}`) ||
+        slice === '@opengenerate' ||
+        slice.startsWith('@opengenerate')
+      ) {
+        mentionedBot = true;
+        usedExplicitTrigger = true;
+      }
+    }
   }
 
   // Detect and strip @botUsername mention if present
   if (botUsername) {
     const mentionRe = new RegExp(
-      `(^|\\s)@${escapeRegExp(botUsername)}(?=\\b|\\s|$|[.,:?؟!])`,
+      `(^|[\\s,،:؛(])@${escapeRegExp(botUsername)}(?=$|[\\s.,،:?؟!)])`,
       'gi',
     );
     if (mentionRe.test(working)) {
+      mentionedBot = true;
       usedExplicitTrigger = true;
       working = working.replace(mentionRe, '$1').replace(/\s+/g, ' ').trim();
     }
   }
+
+  // Detect and strip brand name `OpenGenerate` / `@OpenGenerate` (case-insensitive)
+  const brandRe = /(^|[\s,،:؛(])@?opengenerate(?=$|[\s.,،:?؟!)])/gi;
+  if (brandRe.test(working)) {
+    mentionedBot = true;
+    usedExplicitTrigger = true;
+    working = working.replace(brandRe, '$1').replace(/\s+/g, ' ').trim();
+  }
+
+  // Strip leading punctuation left behind after removing a mention (e.g. "OpenGenerate، توضیح بده")
+  working = working.replace(/^[,،:؛\-–—]+\s*/, '').trim();
 
   // Recognize trailing question mark (English `?` or Persian/Arabic `؟`) as an explicit question signal
   if (!usedExplicitTrigger && /[?؟]\s*$/.test(working)) {
@@ -143,6 +187,7 @@ export function extractQuestionText(
       matched: false,
       cleanedQuestion: '',
       usedExplicitTrigger,
+      mentionedBot,
       reason: 'too_short',
     };
   }
@@ -152,6 +197,7 @@ export function extractQuestionText(
       matched: false,
       cleanedQuestion: '',
       usedExplicitTrigger: false,
+      mentionedBot,
       reason: 'trigger_required',
     };
   }
@@ -161,6 +207,7 @@ export function extractQuestionText(
     matched: true,
     cleanedQuestion,
     usedExplicitTrigger,
+    mentionedBot,
   };
 }
 

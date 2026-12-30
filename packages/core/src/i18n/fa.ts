@@ -1177,4 +1177,51 @@ export const fa: MessageCatalog = {
   toast_wizard_expired: '⚠️ نشست ساخت پلن منقضی شد. دوباره «ایجاد پلن جدید» را بزنید.',
   toast_receipt_media_sent: '🖼️ تصویر/فایل رسید در زیر ارسال شد.',
   toast_no_media: 'ℹ️ فایل یا تصویری همراه این رسید ثبت نشده است.',
+
+  // Discussion Q&A verification & guidance
+  qa_err_no_linked_group:
+    'هنوز گروه گفتگویی (Discussion) در تلگرام به این کانال متصل نشده است.\n\n۱) وارد تنظیمات کانال در تلگرام ← بخش «گفتگو / Discussion» شوید.\n۲) گروه گفتگو را متصل کرده و ربات را به گروه اضافه کنید.\n۳) دوباره دکمه «فعال‌سازی پرسش‌وپاسخ» را بزنید.',
+  qa_err_bot_not_in_group:
+    'گروه گفتگو متصل است، اما ربات هنوز عضو گروه نیست.\n\nربات را به گروه گفتگوی کانال اضافه کنید (پیشنهاد می‌شود ادمین گروه باشد تا منشن‌های OpenGenerate همیشه دریافت شوند) و دوباره دکمه «فعال‌سازی» را بزنید.',
+  qa_err_bot_cannot_send:
+    'ربات عضو گروه گفتگو است، اما اجازه ارسال پیام ندارد.\n\nدر تنظیمات گروه دسترسی ارسال پیام را برای ربات فعال کنید و دوباره امتحان نمایید.',
+  qa_err_group_inaccessible:
+    'امکان بررسی گروه گفتگوی متصل‌شده وجود نداشت. مطمئن شوید ربات عضو گروه است و دوباره تلاش کنید.',
+  qa_group_privacy_tip:
+    '⚠️ عضو عادی (برای دریافت مطمئن منشن‌های OpenGenerate، ربات را ادمین گروه کنید یا Privacy Mode را در BotFather خاموش نمایید)',
+
+  // Encryption errors (user vs super_admin)
+  err_encryption_missing_user:
+    'ذخیره‌سازی امن کلید API روی این سرور هنوز پیکربندی نشده است. لطفاً به مدیر ربات اطلاع دهید.',
+  err_encryption_missing_admin:
+    '⚠️ کلید رمزگذاری (<code>ENCRYPTION_KEY</code>) در محیط اجرایی تنظیم نشده است.\n\nراهنمای رفع مشکل:\n۱) با دستور <code>pnpm keygen</code> یک کلید ۲۵۶ بیتی بسازید.\n۲) مقدار <code>ENCRYPTION_KEY=&lt;کلید&gt;</code> را در فایل <code>.env</code> قرار دهید.\n۳) خروجی را دوباره بسازید و مستقر کنید (<code>pnpm build:tgcloud</code> و سپس <code>npx tgcloud push</code>).',
+  err_encryption_decrypt_user:
+    'خواندن کلید API ذخیره‌شده به دلیل تغییر تنظیمات رمزگذاری سرور ممکن نبود. لطفاً کلید API را دوباره وارد کنید یا به مدیر ربات اطلاع دهید.',
+  err_encryption_decrypt_admin:
+    '⚠️ خطا در رمزگشایی کلید ذخیره‌شده: مقدار فعلی <code>ENCRYPTION_KEY</code> با کلیدی که هنگام ذخیره استفاده شده متفاوت است.\n\nکلید قبلی را بازگردانی کنید (یا با چرخش نسخه‌دار <code>v2:NEW,v1:OLD</code> تنظیم و دوباره Deploy کنید) یا کلید API را مجدداً ثبت نمایید.',
+  err_encryption_encrypt_user:
+    'در حال حاضر امکان رمزگذاری امن اطلاعات وجود ندارد. لطفاً کمی بعد دوباره تلاش کنید یا به مدیر اطلاع دهید.',
+  err_encryption_encrypt_admin:
+    '⚠️ خطای غیرمنتظره در رمزگذاری. بررسی کنید <code>ENCRYPTION_KEY</code> دقیقاً یک کلید ۳۲ بایتی معتبر (base64url/base64/hex) باشد و مجدداً Deploy کنید.',
+
+  // Localized status/media/fallback labels
+  unknown_error: 'خطای نامشخص رخ داد.',
+  pip_status_pending_review: 'در انتظار تأیید',
+  pip_status_approved: 'تأییدشده',
+  pip_status_scheduled: 'زمان‌بندی‌شده',
+  pip_status_publishing: 'در حال انتشار',
+  pip_status_published: 'منتشرشده',
+  pip_status_uncertain: 'وضعیت انتشار نامطمئن',
+  pip_status_failed: 'ناموفق',
+  pip_status_rejected: 'ردشده',
+  pip_status_deleted: 'حذف‌شده',
+  pip_media_photo: 'تصویر',
+  pip_media_video: 'ویدئو',
+  pip_media_text: 'فقط متن',
+  pip_ad_flagged_default: 'تشخیص هوش مصنوعی',
+  pip_e2e_ad_clean: '✅ سالم (غیرتبلیغاتی)',
+  pip_e2e_ad_yes: '⚠️ تبلیغاتی ({reason})',
+  pip_e2e_keyword_blocked: '🚫 کلمه مسدودشده «{keyword}»',
+  bil_target_plan: 'پلن شماره {id}',
+  bil_target_topup: 'شارژ کیف پول',
 };

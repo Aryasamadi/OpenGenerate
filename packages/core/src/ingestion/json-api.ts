@@ -1,4 +1,4 @@
-import { htmlToPlainText, parseDateToUnix } from './html.js';
+import { htmlToPlainText, isUsableMediaUrl, parseDateToUnix } from './html.js';
 import type { ExtractedItem, MediaAttachment, SourceConfig } from './types.js';
 import { resolveHttpUrl } from './url-guard.js';
 
@@ -180,13 +180,15 @@ export function parseJsonApi(
       if (!s) return;
       const u = resolveHttpUrl(baseUrl, s);
       if (!u || seen.has(u) || media.length >= 10) return;
+      if (!isUsableMediaUrl(u, type)) return;
       seen.add(u);
       media.push({ type, url: u });
     };
 
     const imgVal = getJsonPath(
       entry,
-      config.imagePath ?? 'image.url|image|urlToImage|thumbnail|cover|featured_image|media.0.url',
+      config.imagePath ??
+        'image.url|image|urlToImage|thumbnail|cover|featured_image|featured_media_url|og_image|media.0.url',
     );
     if (Array.isArray(imgVal)) {
       for (const x of imgVal)
@@ -198,7 +200,7 @@ export function parseJsonApi(
       addMedia('image', imgVal);
     }
 
-    const vidVal = getJsonPath(entry, config.videoPath ?? 'video.url|video|videoUrl|video_url');
+    const vidVal = getJsonPath(entry, config.videoPath ?? 'video.url|video|videoUrl|video_url|mp4');
     addMedia('video', vidVal);
 
     const tags = asStringArray(getJsonPath(entry, config.tagsPath ?? 'tags|categories|keywords'));

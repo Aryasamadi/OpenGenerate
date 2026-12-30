@@ -95,7 +95,9 @@ export function formatConnectionTestBanner(
     case 'invalid_response':
       return tr('ai_conn_fail_response');
     default:
-      return tr('ai_conn_fail_generic', { error: (res.error ?? 'Unknown error').slice(0, 160) });
+      return tr('ai_conn_fail_generic', {
+        error: (res.error ?? tr('unknown_error')).slice(0, 160),
+      });
   }
 }
 
@@ -483,7 +485,7 @@ export function renderModelDetail(
         })
       : tr('ai_test_fail', {
           latencyMs: testResult.latencyMs,
-          error: testResult.error ?? 'Unknown error',
+          error: testResult.error ?? tr('unknown_error'),
         });
     body = `${box}\n\n${body}`;
   } else if (model.lastError) {

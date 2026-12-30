@@ -18,10 +18,17 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
   it('builds a valid tgcloud bundle and executes handlers + tasks inside a stripped V8 sandbox', async () => {
     const outDir = mkdtempSync(join(tmpdir(), 'tgcloud-guard-'));
     try {
+      // Real 256-bit standard base64 key containing '+' and '/' (like `openssl rand -base64 32`)
+      const keyBytes = new Uint8Array(32);
+      for (let i = 0; i < 32; i++) keyBytes[i] = 250 - i;
+      const testEncryptionKey = Buffer.from(keyBytes).toString('base64');
+
       const built = await buildTgCloudTarget(outDir, {
         SUPER_ADMIN_IDS: '99',
         LOG_LEVEL: 'error',
+        ENCRYPTION_KEY: testEncryptionKey,
       });
+      expect(built.hasEncryptionKey).toBe(true);
 
       for (const rel of built.files) {
         expect(existsSync(join(outDir, rel))).toBe(true);
@@ -329,12 +336,13 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
         };
       };
 
-      const { SecretBox } = await import('@opengenerate/core');
+      const runtimeSrc = readFileSync(join(outDir, 'tgcloud/lib/runtime.js'), 'utf8');
+      expect(runtimeSrc).toContain(testEncryptionKey);
       const { createTgCloudApp } = factory();
       const app = createTgCloudApp({
         superAdminIds: [99],
         logLevel: 'error',
-        encryptionKey: SecretBox.generateKeyBase64(),
+        encryptionKey: testEncryptionKey,
       });
 
       // 1. Admin sends /start -> onboarding panel sent (msg 500)
@@ -503,6 +511,11 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
         baseUrl: 'https://serverless-gem.example.com/v1beta',
         apiKey: 'sv-gem-key',
       });
+      const storedKeyRow = rawDb
+        .prepare('SELECT api_key_enc FROM ai_providers WHERE id = ?')
+        .get(svProv.id) as { api_key_enc: string } | undefined;
+      expect(storedKeyRow?.api_key_enc).toMatch(/^v1:[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+      expect(storedKeyRow?.api_key_enc).not.toContain('sv-gem-key');
       const svCatalog = await app.ai.browseProviderModels(99, svProv.id, { query: 'flash' });
       expect(svCatalog.page.items[0]?.id).toBe('gemini-2.5-flash');
       await app.ai.toggleCatalogModel(99, svProv.id, svCatalog.page.items[0]!.catalogIndex);
@@ -558,7 +571,7 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
           date: 1_700_000_010,
           chat: { id: -100777888, type: 'supergroup', title: 'Isolate Comments' },
           from: { id: 5050, is_bot: false, first_name: 'Reader', username: 'sv_reader' },
-          text: 'How did this run without Node globals?',
+          text: 'OpenGenerate How did this run without Node globals?',
           reply_to_message: {
             message_id: 7001,
             date: 1_700_000_009,

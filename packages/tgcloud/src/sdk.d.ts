@@ -37,6 +37,7 @@ declare module 'sdk' {
     headers: { get(name: string): string | null };
     text(): Promise<string>;
     json(): Promise<unknown>;
+    arrayBuffer?(): Promise<ArrayBuffer>;
   }
 
   export function fetch(

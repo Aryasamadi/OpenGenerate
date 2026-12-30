@@ -59,6 +59,7 @@ export {
   SourceBotHandlers,
   type SourceHandlerDeps,
 } from './bot/source-handlers.js';
+export { localizeDomainError, localizeErrorText } from './i18n/error-localizer.js';
 export {
   ALL_MESSAGE_KEYS,
   createTranslator,
@@ -90,11 +91,20 @@ export {
   extractHtmlSource,
   extractMediaFromHtml,
   htmlToPlainText,
+  isUsableMediaUrl,
   parseAttributes,
   parseDateToUnix,
   querySelectorAll,
 } from './ingestion/html.js';
 export { getJsonPath, parseJsonApi } from './ingestion/json-api.js';
+export {
+  extractSignificantTokens,
+  findDuplicateStory,
+  isDuplicateStory,
+  normalizeTextForSimilarity,
+  type StoryComparable,
+  type StoryDuplicateCheck,
+} from './ingestion/similarity.js';
 export {
   DEFAULT_SOURCE_CONFIG,
   type ExtractedItem,
@@ -146,7 +156,11 @@ export {
   ensureSafeTelegramHtml,
   findBlockedKeyword,
   formatHashtags,
+  type MediaCandidate,
+  normalizeAiTelegramHtml,
   selectPostMedia,
+  selectPostMediaCandidates,
+  stripPromotionalAndSeoFluff,
 } from './pipeline/formatter.js';
 export {
   type AiProcessedContent,

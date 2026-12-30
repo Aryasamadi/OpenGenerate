@@ -1,4 +1,5 @@
 import { validateTelegramHtml } from '../i18n/html-validator.js';
+import { isUsableMediaUrl } from '../ingestion/html.js';
 import type { MediaAttachment } from '../ingestion/types.js';
 import type { ChannelContentConfig } from '../storage/phase3-repositories.js';
 import { escapeAttr, escapeHtml } from '../telegram/html.js';
@@ -6,6 +7,11 @@ import { isPersianLanguage } from './prompts.js';
 
 export const TELEGRAM_TEXT_LIMIT = 4096;
 export const TELEGRAM_CAPTION_LIMIT = 1024;
+
+export interface MediaCandidate {
+  mediaType: 'photo' | 'video';
+  mediaUrl: string;
+}
 
 /**
  * Check if raw title/body contains any channel blocked keyword (case-insensitive).
@@ -46,36 +52,99 @@ export function formatHashtags(rawTags: readonly string[], maxHashtags: number):
 }
 
 /**
- * Select media attachment from a discovered content item according to channel `mediaMode`.
+ * Build an ordered list of valid, non-duplicate media candidates for a post.
+ * Filters out SVGs/icons/logos/placeholders and avoids repeating site-wide banner URLs
+ * already published on recent channel posts.
+ */
+export function selectPostMediaCandidates(
+  media: readonly MediaAttachment[],
+  mediaMode: ChannelContentConfig['mediaMode'],
+  recentMediaUrls?: ReadonlySet<string>,
+): MediaCandidate[] {
+  if (mediaMode === 'text_only' || media.length === 0) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const directVideos: MediaCandidate[] = [];
+  const photos: MediaCandidate[] = [];
+
+  for (const item of media) {
+    if (!item.url || seen.has(item.url)) continue;
+    seen.add(item.url);
+    if (recentMediaUrls?.has(item.url)) continue;
+    if (item.type === 'video') {
+      if (mediaMode === 'photo_only') continue;
+      if (isUsableMediaUrl(item.url, 'video')) {
+        directVideos.push({ mediaType: 'video', mediaUrl: item.url });
+      }
+    } else if (item.type === 'image') {
+      if (isUsableMediaUrl(item.url, 'image', { alt: item.alt })) {
+        photos.push({ mediaType: 'photo', mediaUrl: item.url });
+      }
+    }
+  }
+
+  if (mediaMode === 'photo_only') {
+    return photos;
+  }
+  // In `auto` mode, prefer an explicit direct video file if attached, with hero photos as fallback
+  return [...directVideos, ...photos];
+}
+
+/**
+ * Select the primary media attachment from a discovered content item according to channel `mediaMode`.
  */
 export function selectPostMedia(
   media: readonly MediaAttachment[],
   mediaMode: ChannelContentConfig['mediaMode'],
+  recentMediaUrls?: ReadonlySet<string>,
 ): { mediaType: 'photo' | 'video' | null; mediaUrl: string | null } {
-  if (mediaMode === 'text_only' || media.length === 0) {
-    return { mediaType: null, mediaUrl: null };
-  }
-  const firstImg = media.find((m) => m.type === 'image');
-  if (mediaMode === 'photo_only') {
-    return firstImg
-      ? { mediaType: 'photo', mediaUrl: firstImg.url }
-      : { mediaType: null, mediaUrl: null };
-  }
-  // Prefer direct video if the site explicitly attached a video file, otherwise hero image
-  const firstVid = media.find(
-    (m) => m.type === 'video' && /\.(?:mp4|mov|webm|m4v)(?:\?|$)/i.test(m.url),
-  );
-  if (firstImg) return { mediaType: 'photo', mediaUrl: firstImg.url };
-  if (firstVid) return { mediaType: 'video', mediaUrl: firstVid.url };
-  const anyVid = media.find((m) => m.type === 'video');
-  return anyVid
-    ? { mediaType: 'video', mediaUrl: anyVid.url }
+  const first = selectPostMediaCandidates(media, mediaMode, recentMediaUrls)[0];
+  return first
+    ? { mediaType: first.mediaType, mediaUrl: first.mediaUrl }
     : { mediaType: null, mediaUrl: null };
+}
+
+const PROMO_CTA_LINE_RE =
+  /^(?:(?:📌|👇|🔻|🔹|▫️|📖|👉|🔗|✨)*\s*)?(?:تحلیل کامل(?:\s+و\s+جزئیات)?|جزئیات کامل(?:\s+این\s+خبر)?|گزارش جامع ما|برای\s+(?:مطالعه|خواندن|مشاهده)\s+(?:گزارش|متن|جزئیات)\s+(?:کامل|بیشتر)|ادامه\s+مطلب\s+(?:در|را\s+در)\s+لینک|read\s+the\s+full\s+(?:report|analysis|story)\s+below).*$/iu;
+
+const SEO_BLOCK_LINE_RE =
+  /^(?:(?:🏷️|🔑|📌|▫️|•|-)*\s*)?(?:کلمات\s+کلیدی|کلیدواژه‌ها|کلیدواژه|برچسب‌ها|تگ‌ها|keywords|seo\s*keywords|tags)\s*[:：]/iu;
+
+/** Strip trailing SEO keyword dumps and cliché promotional CTA lines if an LLM emits them. */
+export function stripPromotionalAndSeoFluff(text: string): string {
+  const lines = text.split('\n');
+  const kept: string[] = [];
+  for (const line of lines) {
+    const plain = line.replace(/<[^>]+>/g, '').trim();
+    if (!plain) {
+      kept.push(line);
+      continue;
+    }
+    if (SEO_BLOCK_LINE_RE.test(plain)) {
+      // Drop SEO keyword line and anything that follows only if we're near the end
+      if (kept.length >= 2) break;
+      continue;
+    }
+    if (PROMO_CTA_LINE_RE.test(plain)) {
+      continue;
+    }
+    // Also strip pointing-down promotional lines ending with 👇 mentioning گزارش/لینک
+    if (plain.includes('👇') && /(?:گزارش|لینک|جزئیات|تحلیل|بخوانید|کلیک)/u.test(plain)) {
+      continue;
+    }
+    kept.push(line);
+  }
+  return kept
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /**
  * Normalize common AI formatting quirks (e.g. `<br>`, `<p>`, `**bold**`, `` `code` ``) into clean
- * Telegram HTML without altering valid HTML tags.
+ * Telegram HTML without altering valid HTML tags, and strip promotional/SEO clutter.
  */
 export function normalizeAiTelegramHtml(raw: string): string {
   let s = raw.trim();
@@ -100,7 +169,7 @@ export function normalizeAiTelegramHtml(raw: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-  return s;
+  return stripPromotionalAndSeoFluff(s);
 }
 
 /**

@@ -204,7 +204,7 @@ async function cmdDoctor(): Promise<void> {
     });
   } else {
     try {
-      SecretBox.fromBase64Key(rawKey);
+      SecretBox.fromConfigString(rawKey);
       checks.push({ ok: true, label: 'ENCRYPTION_KEY', detail: 'valid 256-bit key' });
     } catch (err) {
       checks.push({
@@ -305,7 +305,7 @@ async function cmdStart(): Promise<void> {
     db: driver,
     api,
     fetch: createNodeFetch({ allowPrivateHosts: config.allowPrivateSourceUrls }),
-    secretBox: SecretBox.fromBase64Key(config.encryptionKey),
+    secretBox: SecretBox.fromConfigString(config.encryptionKey),
     allowPrivateSourceUrls: config.allowPrivateSourceUrls,
     logger,
     kicker: config.workerEnabled ? worker : undefined,

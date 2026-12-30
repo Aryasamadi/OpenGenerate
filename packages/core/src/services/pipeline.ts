@@ -1,10 +1,16 @@
 import { validateTelegramHtml } from '../i18n/html-validator.js';
+import { extractArticleFromHtml } from '../ingestion/html.js';
+import { findDuplicateStory, type StoryComparable } from '../ingestion/similarity.js';
+import type { MediaAttachment } from '../ingestion/types.js';
+import { assertPublicHttpUrl } from '../ingestion/url-guard.js';
 import type { JobQueue } from '../jobs/queue.js';
 import {
   assembleTelegramPost,
   findBlockedKeyword,
   formatDeepArticleHtml,
+  type MediaCandidate,
   selectPostMedia,
+  selectPostMediaCandidates,
 } from '../pipeline/formatter.js';
 import {
   buildProcessingPrompt,
@@ -17,7 +23,7 @@ import {
   isWithinQuietHours,
   nextUtcMidnight,
 } from '../pipeline/schedule.js';
-import type { Clock, Logger } from '../ports.js';
+import type { Clock, HttpFetch, Logger } from '../ports.js';
 import { buildTelegramPostUrl } from '../storage/article-links-repository.js';
 import type { Channel, ChannelRepository } from '../storage/phase3-repositories.js';
 import type {
@@ -31,7 +37,7 @@ import type {
   PostRepository,
 } from '../storage/phase6-repositories.js';
 import type { AuditRepository, PageResult, UserRepository } from '../storage/repositories.js';
-import { type BotApi, TelegramApiError } from '../telegram/api.js';
+import { type BotApi, TelegramApiError, type UploadFile } from '../telegram/api.js';
 import type { AiService } from './ai.js';
 import type { ArticleLinkService } from './articles.js';
 import { DomainError } from './errors.js';
@@ -160,10 +166,12 @@ export class PipelineService {
     private readonly platformSettings: PlatformSettingsService,
     private readonly sourceService: SourceService,
     private readonly articles?: ArticleLinkService,
+    private readonly httpFetch?: HttpFetch,
+    private readonly allowPrivateUrls = false,
   ) {}
 
   // ---------------------------------------------------------------------------
-  // Stage 1: Content Processing (Pre-Filter -> AI -> Ad/Relevance -> Format -> Route)
+  // Stage 1: Content Processing (Pre-Filter -> Dedupe -> AI -> Ad/Relevance -> Format -> Route)
   // ---------------------------------------------------------------------------
 
   async processItem(
@@ -188,6 +196,38 @@ export class PipelineService {
     }
 
     const cfg = channel.contentConfig;
+
+    // 0. Pre-AI semantic story deduplication against recently published/scheduled/pending posts
+    const recentPosts = await this.posts.listRecentByChannel(channel.id, 40);
+    const recentComparable: StoryComparable[] = recentPosts.map((p) => ({
+      title: p.title,
+      summary: p.summary,
+      bodyText: p.bodyHtml,
+      canonicalUrl: p.sourceUrl,
+    }));
+    const preDup = findDuplicateStory(
+      {
+        title: item.title,
+        bodyText: item.bodyText,
+        summary: item.summary,
+        canonicalUrl: item.canonicalUrl,
+      },
+      recentComparable,
+    );
+    if (preDup) {
+      await this.items.setStatus(item.id, 'duplicate');
+      this.logger.info('pipeline.process.duplicate_skipped', {
+        itemId: item.id,
+        channelId: channel.id,
+        reason: preDup.check.reason,
+        score: Number(preDup.check.score.toFixed(2)),
+      });
+      return {
+        status: 'skipped',
+        itemId: item.id,
+        reason: `duplicate_story:${preDup.check.reason}`,
+      };
+    }
 
     // 1. Pre-AI blocked keyword filter (saves AI quota & cost!)
     const blocked = findBlockedKeyword(`${item.title}\n${item.bodyText}`, cfg.blockedKeywords);
@@ -228,7 +268,8 @@ export class PipelineService {
     }
 
     // 2. Process with Multi-Provider AI (BYOK + Public fallback + Circuit Breaker + JSON Repair)
-    const prompt = buildProcessingPrompt(channel, item);
+    const recentTitles = recentPosts.slice(0, 8).map((p) => p.title);
+    const prompt = buildProcessingPrompt(channel, item, { recentTitles });
     let aiData: ReturnType<typeof validateProcessedOutput>;
     let providerId: number;
     let modelId: string;
@@ -265,8 +306,49 @@ export class PipelineService {
       return { status: 'error', itemId: item.id, error: msg };
     }
 
-    // 3. Apply channel media & formatting rules
-    const mediaPick = selectPostMedia(item.media, cfg.mediaMode);
+    // 2b. Post-AI semantic deduplication (catches cross-language / cross-source rewrites that
+    //     only become obviously identical once translated/summarized into the channel language!)
+    const postDup =
+      aiData.isDuplicate ||
+      findDuplicateStory(
+        {
+          title: aiData.title,
+          summary: aiData.summary,
+          bodyText: aiData.body,
+          canonicalUrl: item.canonicalUrl,
+        },
+        recentComparable,
+      ) !== null;
+    if (postDup) {
+      await this.items.setStatus(item.id, 'duplicate');
+      this.logger.info('pipeline.process.post_ai_duplicate_skipped', {
+        itemId: item.id,
+        channelId: channel.id,
+        aiFlagged: aiData.isDuplicate,
+      });
+      return { status: 'skipped', itemId: item.id, reason: 'duplicate_story:post_ai' };
+    }
+
+    // 3. Apply channel media & formatting rules (with on-demand page media discovery & duplicate-banner guard)
+    const rejectedForAd = cfg.adFilterEnabled && aiData.isAd;
+    const rejectedForRel = aiData.relevanceScore < cfg.minRelevanceScore;
+    const recentMediaUrls = new Set<string>(
+      recentPosts.map((p) => p.mediaUrl).filter((u): u is string => Boolean(u)),
+    );
+    let effectiveMedia: MediaAttachment[] = item.media;
+    if (
+      !rejectedForAd &&
+      !rejectedForRel &&
+      cfg.mediaMode !== 'text_only' &&
+      item.canonicalUrl &&
+      selectPostMediaCandidates(effectiveMedia, cfg.mediaMode, recentMediaUrls).length === 0
+    ) {
+      const discoveredMedia = await this.enrichMediaFromUrl(item.canonicalUrl);
+      if (discoveredMedia.length > 0) {
+        effectiveMedia = [...effectiveMedia, ...discoveredMedia];
+      }
+    }
+    const mediaPick = selectPostMedia(effectiveMedia, cfg.mediaMode, recentMediaUrls);
     const assembled = assembleTelegramPost({
       title: aiData.title,
       bodyHtml: aiData.body,
@@ -279,8 +361,6 @@ export class PipelineService {
     });
 
     // 4. Evaluate Ad Filter & Min Relevance Score
-    const rejectedForAd = cfg.adFilterEnabled && aiData.isAd;
-    const rejectedForRel = aiData.relevanceScore < cfg.minRelevanceScore;
     if (rejectedForAd || rejectedForRel) {
       const reason = rejectedForAd
         ? `Advertisement detected${aiData.adReason ? `: ${aiData.adReason}` : ''}`
@@ -527,10 +607,10 @@ export class PipelineService {
       }
     }
 
-    const fallbackImageUrl =
-      claimed.mediaType === 'video'
-        ? (sourceItem?.media.find((m) => m.type === 'image')?.url ?? null)
-        : null;
+    const fallbackCandidates = selectPostMediaCandidates(
+      sourceItem?.media ?? [],
+      channel.contentConfig.mediaMode,
+    ).filter((c) => c.mediaUrl !== claimed.mediaUrl);
 
     // Dispatch to Telegram Bot API
     try {
@@ -538,7 +618,8 @@ export class PipelineService {
         renderedHtml: publishRenderedHtml,
         mediaType: claimed.mediaType,
         mediaUrl: claimed.mediaUrl,
-        fallbackImageUrl,
+        fallbackCandidates,
+        sourceUrl: claimed.sourceUrl,
         logContext: { postId: claimed.id },
       });
       const sentMessageId = sent.messageId;
@@ -685,7 +766,8 @@ export class PipelineService {
       renderedHtml: string;
       mediaType: 'photo' | 'video' | null;
       mediaUrl: string | null;
-      fallbackImageUrl?: string | null;
+      fallbackCandidates?: readonly MediaCandidate[];
+      sourceUrl?: string | null;
       logContext?: Record<string, unknown>;
     },
   ): Promise<{ messageId: number; chatUsername: string | null }> {
@@ -697,54 +779,81 @@ export class PipelineService {
       return null;
     };
 
-    if (payload.mediaType === 'photo' && payload.mediaUrl) {
+    const candidates: MediaCandidate[] = [];
+    if (payload.mediaType && payload.mediaUrl) {
+      candidates.push({ mediaType: payload.mediaType, mediaUrl: payload.mediaUrl });
+    }
+    for (const extra of payload.fallbackCandidates ?? []) {
+      if (candidates.length >= 4) break;
+      if (!candidates.some((c) => c.mediaUrl === extra.mediaUrl)) {
+        candidates.push(extra);
+      }
+    }
+
+    for (const cand of candidates) {
+      const method = cand.mediaType === 'video' ? 'sendVideo' : 'sendPhoto';
+      const field = cand.mediaType === 'video' ? 'video' : 'photo';
+
+      // 1. Try direct remote URL (fast, zero egress)
       try {
-        const msg = await this.api.call('sendPhoto', {
-          chat_id: channel.telegramChatId,
-          photo: payload.mediaUrl,
-          caption: payload.renderedHtml,
-          parse_mode: 'HTML',
-        });
+        const msg =
+          method === 'sendVideo'
+            ? await this.api.call('sendVideo', {
+                chat_id: channel.telegramChatId,
+                video: cand.mediaUrl,
+                caption: payload.renderedHtml,
+                parse_mode: 'HTML',
+              })
+            : await this.api.call('sendPhoto', {
+                chat_id: channel.telegramChatId,
+                photo: cand.mediaUrl,
+                caption: payload.renderedHtml,
+                parse_mode: 'HTML',
+              });
         return { messageId: msg.message_id, chatUsername: extractUsername(msg.chat) };
       } catch (err) {
-        // If remote image URL fails Telegram fetch (400), degrade cleanly to text message
         if (!(err instanceof TelegramApiError && err.code === 400)) throw err;
-        this.logger.warn('pipeline.publish.photo_fallback_to_text', {
+        this.logger.warn(`pipeline.publish.${field}_url_failed`, {
           ...payload.logContext,
           error: err.description,
         });
       }
-    } else if (payload.mediaType === 'video' && payload.mediaUrl) {
-      try {
-        const msg = await this.api.call('sendVideo', {
-          chat_id: channel.telegramChatId,
-          video: payload.mediaUrl,
-          caption: payload.renderedHtml,
-          parse_mode: 'HTML',
-        });
-        return { messageId: msg.message_id, chatUsername: extractUsername(msg.chat) };
-      } catch (err) {
-        if (!(err instanceof TelegramApiError && err.code === 400)) throw err;
-        this.logger.warn('pipeline.publish.video_fallback', {
-          ...payload.logContext,
-          error: err.description,
-        });
-        if (payload.fallbackImageUrl) {
-          try {
-            const msg = await this.api.call('sendPhoto', {
-              chat_id: channel.telegramChatId,
-              photo: payload.fallbackImageUrl,
-              caption: payload.renderedHtml,
-              parse_mode: 'HTML',
-            });
-            return { messageId: msg.message_id, chatUsername: extractUsername(msg.chat) };
-          } catch (imgErr) {
-            if (!(imgErr instanceof TelegramApiError && imgErr.code === 400)) throw imgErr;
-          }
+
+      // 2. Fallback: download validated binary directly and upload via InputFile/FormData
+      //    (solves hotlink-protected / Cloudflare / CDN-restricted news sites!)
+      const upload = await this.downloadMediaAsUploadFile(
+        cand.mediaUrl,
+        cand.mediaType,
+        payload.sourceUrl,
+      );
+      if (upload) {
+        try {
+          const msg =
+            method === 'sendVideo'
+              ? await this.api.call('sendVideo', {
+                  chat_id: channel.telegramChatId,
+                  video: upload,
+                  caption: payload.renderedHtml,
+                  parse_mode: 'HTML',
+                })
+              : await this.api.call('sendPhoto', {
+                  chat_id: channel.telegramChatId,
+                  photo: upload,
+                  caption: payload.renderedHtml,
+                  parse_mode: 'HTML',
+                });
+          return { messageId: msg.message_id, chatUsername: extractUsername(msg.chat) };
+        } catch (upErr) {
+          if (!(upErr instanceof TelegramApiError && upErr.code === 400)) throw upErr;
+          this.logger.warn(`pipeline.publish.${field}_upload_failed`, {
+            ...payload.logContext,
+            error: upErr.description,
+          });
         }
       }
     }
 
+    // 3. Guaranteed text-only fallback when no media is available or deliverable
     const sent = await this.api.call('sendMessage', {
       chat_id: channel.telegramChatId,
       text: payload.renderedHtml,
@@ -752,6 +861,73 @@ export class PipelineService {
       link_preview_options: { is_disabled: true },
     });
     return { messageId: sent.message_id, chatUsername: extractUsername(sent.chat) };
+  }
+
+  /** Fetch an article's HTML page on demand to extract og:image / twitter:image / video when RSS had none. */
+  private async enrichMediaFromUrl(articleUrl: string): Promise<MediaAttachment[]> {
+    if (!this.httpFetch) return [];
+    try {
+      assertPublicHttpUrl(articleUrl, { allowPrivate: this.allowPrivateUrls });
+      const res = await this.httpFetch(articleUrl, {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'OpenGenerateBot/1.0 (+https://github.com/Aryasamadi/OpenGenerate)',
+          Accept: 'text/html, application/xhtml+xml;q=0.9, */*;q=0.1',
+        },
+        timeoutMs: 10_000,
+        maxBytes: 2 * 1024 * 1024,
+      });
+      if (!res.ok) return [];
+      const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+      if (ct && !ct.includes('html') && !ct.includes('xml')) return [];
+      const html = await res.text();
+      return extractArticleFromHtml(html, res.url || articleUrl).media;
+    } catch {
+      return [];
+    }
+  }
+
+  /** Download a validated public image/video binary for direct multipart upload to Telegram. */
+  private async downloadMediaAsUploadFile(
+    mediaUrl: string,
+    mediaType: 'photo' | 'video',
+    refererUrl?: string | null,
+  ): Promise<UploadFile | null> {
+    if (!this.httpFetch) return null;
+    try {
+      assertPublicHttpUrl(mediaUrl, { allowPrivate: this.allowPrivateUrls });
+      const maxBytes = mediaType === 'video' ? 15 * 1024 * 1024 : 5 * 1024 * 1024;
+      const headers: Record<string, string> = {
+        'User-Agent': 'Mozilla/5.0 (compatible; OpenGenerateBot/1.0)',
+        Accept: mediaType === 'video' ? 'video/*,*/*;q=0.5' : 'image/*,*/*;q=0.5',
+      };
+      if (refererUrl && /^https?:\/\//i.test(refererUrl)) {
+        headers.Referer = refererUrl;
+      }
+      const res = await this.httpFetch(mediaUrl, {
+        method: 'GET',
+        headers,
+        timeoutMs: 12_000,
+        maxBytes,
+      });
+      if (!res.ok || typeof res.bytes !== 'function') return null;
+
+      const rawMime = (res.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+      const bytes = await res.bytes();
+      if (bytes.byteLength < 1024 || bytes.byteLength > maxBytes) return null;
+
+      const sniffed = sniffMediaMime(bytes, rawMime, mediaType);
+      if (!sniffed) return null;
+
+      return {
+        kind: 'upload',
+        bytes,
+        filename: `media.${sniffed.ext}`,
+        mimeType: sniffed.mime,
+      };
+    } catch {
+      return null;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -948,7 +1124,7 @@ export class PipelineService {
       try {
         const testRes = await this.sourceService.testSource(actorId, activeSrc.id);
         if (testRes.samples.length > 0) {
-          const s = testRes.samples[0]!;
+          const s = testRes.samples.find((x) => !x.isDuplicate) ?? testRes.samples[0]!;
           sourceName = activeSrc.name;
           sampleItem = {
             title: s.title,
@@ -1281,7 +1457,7 @@ export class PipelineService {
       try {
         const testRes = await this.sourceService.testSource(actorId, activeSrc.id);
         if (testRes.samples.length > 0) {
-          const s = testRes.samples[0]!;
+          const s = testRes.samples.find((x) => !x.isDuplicate) ?? testRes.samples[0]!;
           sampleItem = {
             title: s.title,
             bodyText: s.fullBodyText || s.bodyPreview,
@@ -1573,16 +1749,17 @@ export class PipelineService {
             renderedHtml = finalRendered;
           }
         }
-        const fallbackImageUrl =
-          mediaType === 'video'
-            ? (sampleItem?.media.find((m) => m.type === 'image')?.url ?? null)
-            : null;
+        const fallbackCandidates = selectPostMediaCandidates(
+          sampleItem?.media ?? [],
+          cfg.mediaMode,
+        ).filter((c) => c.mediaUrl !== mediaUrl);
         try {
           const sent = await this.sendPostPayloadToTelegram(channel, {
             renderedHtml: finalRendered,
             mediaType,
             mediaUrl,
-            fallbackImageUrl,
+            fallbackCandidates,
+            sourceUrl: sampleItem?.canonicalUrl ?? null,
             logContext: { channelId: channel.id, diagnostic: true },
           });
           testMessageId = sent.messageId;
@@ -1807,6 +1984,59 @@ export class PipelineService {
     }
     return channel;
   }
+}
+
+function sniffMediaMime(
+  bytes: Uint8Array,
+  headerMime: string,
+  expectedType: 'photo' | 'video',
+): { mime: string; ext: string } | null {
+  if (bytes.byteLength < 12) return null;
+  if (headerMime.includes('html') || headerMime.includes('xml') || headerMime.includes('svg')) {
+    return null;
+  }
+
+  // Magic-byte sniffing for reliable Telegram media validation
+  const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const isPng = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  const isGif = bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46;
+  const isWebp =
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50;
+  const isMp4OrMov =
+    bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70;
+  const isWebm = bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+
+  if (expectedType === 'photo') {
+    if (isJpeg) return { mime: 'image/jpeg', ext: 'jpg' };
+    if (isPng) return { mime: 'image/png', ext: 'png' };
+    if (isWebp) return { mime: 'image/webp', ext: 'webp' };
+    if (isGif) return { mime: 'image/gif', ext: 'gif' };
+    if (headerMime === 'image/jpeg' || headerMime === 'image/jpg') {
+      return { mime: 'image/jpeg', ext: 'jpg' };
+    }
+    if (headerMime === 'image/png') return { mime: 'image/png', ext: 'png' };
+    if (headerMime === 'image/webp') return { mime: 'image/webp', ext: 'webp' };
+    return null;
+  }
+
+  if (isMp4OrMov) return { mime: 'video/mp4', ext: 'mp4' };
+  if (isWebm) return { mime: 'video/webm', ext: 'webm' };
+  if (headerMime.startsWith('video/')) {
+    const ext = headerMime.includes('webm')
+      ? 'webm'
+      : headerMime.includes('quicktime')
+        ? 'mov'
+        : 'mp4';
+    return { mime: headerMime, ext };
+  }
+  return null;
 }
 
 function extractPlainSnippet(html: string, maxChars = 220): string {

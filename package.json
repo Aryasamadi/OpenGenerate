@@ -23,6 +23,7 @@
     "backup": "pnpm --filter @opengenerate/node backup",
     "export": "pnpm --filter @opengenerate/node export",
     "import": "pnpm --filter @opengenerate/node import",
+    "keygen": "pnpm --filter @opengenerate/node exec tsx src/cli.ts keygen",
     "build:tgcloud": "pnpm --filter @opengenerate/tgcloud build"
   },
   "devDependencies": {

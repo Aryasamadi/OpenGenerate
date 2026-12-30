@@ -1424,9 +1424,16 @@ export class AiService {
       throw new DomainError(
         'CONFLICT',
         'ENCRYPTION_KEY is not configured on this instance. Set ENCRYPTION_KEY before storing AI API keys.',
+        { errorKey: 'encryption_key_missing' },
       );
     }
-    return this.secretBox.encrypt(plaintext, providerAad(scope, channelId));
+    try {
+      return await this.secretBox.encrypt(plaintext, providerAad(scope, channelId));
+    } catch {
+      throw new DomainError('CONFLICT', 'Failed to encrypt AI API key.', {
+        errorKey: 'encryption_encrypt_failed',
+      });
+    }
   }
 
   private async decryptSecret(
@@ -1438,9 +1445,18 @@ export class AiService {
       throw new DomainError(
         'CONFLICT',
         'Cannot decrypt AI API key: ENCRYPTION_KEY is not configured.',
+        { errorKey: 'encryption_key_missing' },
       );
     }
-    return this.secretBox.decrypt(envelope, providerAad(scope, channelId));
+    try {
+      return await this.secretBox.decrypt(envelope, providerAad(scope, channelId));
+    } catch {
+      throw new DomainError(
+        'CONFLICT',
+        'Cannot decrypt AI API key: ENCRYPTION_KEY mismatch or corrupted data.',
+        { errorKey: 'encryption_decrypt_failed' },
+      );
+    }
   }
 }
 

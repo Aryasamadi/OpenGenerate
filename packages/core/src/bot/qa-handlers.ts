@@ -1,7 +1,7 @@
 import type { Message } from '@grammyjs/types';
 import type { Translator } from '../i18n/index.js';
 import type { ChannelService } from '../services/channels.js';
-import type { QaService } from '../services/qa.js';
+import type { DiscussionGroupErrorCode, QaService } from '../services/qa.js';
 import type { User } from '../storage/repositories.js';
 import type { BotApi } from '../telegram/api.js';
 import type { DialogState, DialogStore } from './dialog.js';
@@ -52,12 +52,31 @@ export class QaBotHandlers {
       case 'tog': {
         const cur = await this.deps.channels.getChannelForActor(user.id, channelId);
         const nextEnabled = !cur.contentConfig.qaEnabled;
+        let banner: string | undefined;
+        if (nextEnabled) {
+          const status = await this.deps.qa.verifyDiscussionGroupAccess(user.id, channelId);
+          if (status.errorCode) {
+            const errText = formatGroupError(status.errorCode, status.error, tr);
+            const dash = await this.deps.qa.getChannelQaDashboard(user.id, channelId);
+            return {
+              view: renderChannelQaHub(dash, tr, tr('qa_group_warn_banner', { error: errText })),
+              toast: errText.slice(0, 190),
+              alert: true,
+            };
+          }
+          if (!status.botIsAdmin) {
+            banner = tr('qa_group_ok_banner', {
+              group: status.groupTitle ?? String(status.linkedChatId ?? ''),
+              admin: tr('qa_group_privacy_tip'),
+            });
+          }
+        }
         await this.deps.channels.updateContentConfig(user.id, channelId, {
           qaEnabled: nextEnabled,
         });
         const dash = await this.deps.qa.getChannelQaDashboard(user.id, channelId);
         return {
-          view: renderChannelQaHub(dash, tr),
+          view: renderChannelQaHub(dash, tr, banner),
           toast: nextEnabled ? tr('qa_toggled_on') : tr('qa_toggled_off'),
         };
       }
@@ -65,16 +84,19 @@ export class QaBotHandlers {
       case 'chk': {
         const status = await this.deps.qa.verifyDiscussionGroupAccess(user.id, channelId);
         const dash = await this.deps.qa.getChannelQaDashboard(user.id, channelId);
-        const banner = status.error
-          ? tr('qa_group_warn_banner', { error: status.error })
+        const errText = status.errorCode
+          ? formatGroupError(status.errorCode, status.error, tr)
+          : status.error;
+        const banner = errText
+          ? tr('qa_group_warn_banner', { error: errText })
           : tr('qa_group_ok_banner', {
               group: status.groupTitle ?? String(status.linkedChatId ?? ''),
-              admin: status.botIsAdmin ? '✅' : '⚠️ (disable Privacy Mode or promote bot)',
+              admin: status.botIsAdmin ? '✅' : tr('qa_group_privacy_tip'),
             });
         return {
           view: renderChannelQaHub(dash, tr, banner),
-          toast: status.error ? tr('toast_qa_group_err') : tr('toast_qa_group_ok'),
-          alert: Boolean(status.error),
+          toast: errText ? tr('toast_qa_group_err') : tr('toast_qa_group_ok'),
+          alert: Boolean(errText),
         };
       }
 
@@ -210,6 +232,25 @@ export class QaBotHandlers {
       default:
         return null;
     }
+  }
+}
+
+function formatGroupError(
+  code: DiscussionGroupErrorCode,
+  fallback: string | null,
+  tr: Translator,
+): string {
+  switch (code) {
+    case 'no_linked_group':
+      return tr('qa_err_no_linked_group');
+    case 'bot_not_in_group':
+      return tr('qa_err_bot_not_in_group');
+    case 'bot_cannot_send':
+      return tr('qa_err_bot_cannot_send');
+    case 'group_inaccessible':
+      return tr('qa_err_group_inaccessible');
+    default:
+      return fallback ?? tr('qa_err_group_inaccessible');
   }
 }
 

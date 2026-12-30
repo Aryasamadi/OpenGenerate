@@ -287,7 +287,7 @@ describe('Phase 9 Load, Concurrency, Priority & Backpressure Verification', () =
         date: clock.now(),
         chat: { id: -100222, type: 'supergroup', title: 'Comments' },
         from: { id: 3000 + q, is_bot: false, first_name: `Reader${q}` },
-        text: `Question ${q}?`,
+        text: `OpenGenerate Question ${q}?`,
         reply_to_message: {
           message_id: 899,
           date: clock.now(),

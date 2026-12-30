@@ -2,6 +2,7 @@ import {
   decodeEntities,
   extractMediaFromHtml,
   htmlToPlainText,
+  isUsableMediaUrl,
   parseAttributes,
   parseDateToUnix,
 } from './html.js';
@@ -92,7 +93,9 @@ function parseRssItems(xml: string, baseUrl: string, maxItems: number): Extracte
     const pubRaw = firstTagText(raw, ['pubDate', 'dc:date', 'published', 'updated']);
     const publishedAt = parseDateToUnix(pubRaw);
 
-    const media = extractFeedMedia(raw, primaryHtml, baseUrl);
+    const combinedHtml =
+      fullHtml && descHtml && fullHtml !== descHtml ? `${fullHtml}\n${descHtml}` : primaryHtml;
+    const media = extractFeedMedia(raw, combinedHtml, baseUrl);
     const tags = allTagTexts(raw, 'category')
       .map((t) => htmlToPlainText(t, 60))
       .filter(Boolean)
@@ -141,7 +144,11 @@ function parseAtomEntries(xml: string, baseUrl: string, maxItems: number): Extra
 
     const pubRaw = firstTagText(raw, ['published', 'updated']);
     const publishedAt = parseDateToUnix(pubRaw);
-    const media = extractFeedMedia(raw, primary, baseUrl);
+    const combinedHtml =
+      contentRaw && summaryRaw && contentRaw !== summaryRaw
+        ? `${contentRaw}\n${summaryRaw}`
+        : primary;
+    const media = extractFeedMedia(raw, combinedHtml, baseUrl);
 
     const tags: string[] = [];
     for (const m of raw.matchAll(/<category\b([^>]*)\/?>/gi)) {
@@ -183,10 +190,11 @@ function extractFeedMedia(itemXml: string, htmlBody: string, baseUrl: string): M
   const out: MediaAttachment[] = [];
   const seen = new Set<string>();
 
-  const push = (type: 'image' | 'video', rawUrl: string | undefined) => {
+  const push = (type: 'image' | 'video', rawUrl: string | undefined, allowNonExtVideo = false) => {
     if (!rawUrl || out.length >= 10) return;
     const resolved = resolveHttpUrl(baseUrl, rawUrl);
     if (!resolved || seen.has(resolved)) return;
+    if (!isUsableMediaUrl(resolved, type, { allowNonExtVideo })) return;
     seen.add(resolved);
     out.push({ type, url: resolved });
   };
@@ -195,7 +203,7 @@ function extractFeedMedia(itemXml: string, htmlBody: string, baseUrl: string): M
   for (const m of itemXml.matchAll(/<enclosure\b([^>]*)\/?>/gi)) {
     const attrs = parseAttributes(m[1] ?? '');
     const mime = (attrs.type ?? '').toLowerCase();
-    if (mime.startsWith('video/')) push('video', attrs.url);
+    if (mime.startsWith('video/')) push('video', attrs.url, true);
     else if (
       mime.startsWith('image/') ||
       /\.(?:jpe?g|png|webp|gif)(?:\?|$)/i.test(attrs.url ?? '')
@@ -209,18 +217,30 @@ function extractFeedMedia(itemXml: string, htmlBody: string, baseUrl: string): M
     const attrs = parseAttributes(m[1] ?? '');
     const medium = (attrs.medium ?? '').toLowerCase();
     const mime = (attrs.type ?? '').toLowerCase();
-    if (medium === 'video' || mime.startsWith('video/')) push('video', attrs.url);
-    else if (medium === 'image' || mime.startsWith('image/') || !medium) push('image', attrs.url);
+    if (medium === 'video' || mime.startsWith('video/')) push('video', attrs.url, true);
+    else if (
+      medium === 'image' ||
+      mime.startsWith('image/') ||
+      (!medium && !mime) ||
+      /\.(?:jpe?g|png|webp|gif)(?:\?|$)/i.test(attrs.url ?? '')
+    ) {
+      push('image', attrs.url);
+    }
   }
 
-  // <media:thumbnail url="..." /> & <itunes:image href="..." />
+  // <media:thumbnail url="..." /> & <itunes:image href="..." /> & <image><url>...</url></image>
   for (const m of itemXml.matchAll(/<media:thumbnail\b([^>]*)\/?>/gi)) {
     const attrs = parseAttributes(m[1] ?? '');
-    push('image', attrs.url);
+    push('image', attrs.url || attrs.src);
   }
   for (const m of itemXml.matchAll(/<itunes:image\b([^>]*)\/?>/gi)) {
     const attrs = parseAttributes(m[1] ?? '');
-    push('image', attrs.href);
+    push('image', attrs.href || attrs.url);
+  }
+  const imgUrlTag = firstTagText(itemXml, ['image']);
+  if (imgUrlTag) {
+    const nested = firstTagText(imgUrlTag, ['url']) ?? imgUrlTag;
+    if (/^https?:\/\//i.test(nested)) push('image', nested);
   }
 
   // Atom <link rel="enclosure" href="..." type="..." />
@@ -228,7 +248,7 @@ function extractFeedMedia(itemXml: string, htmlBody: string, baseUrl: string): M
     const attrs = parseAttributes(m[1] ?? '');
     if ((attrs.rel ?? '').toLowerCase() !== 'enclosure') continue;
     const mime = (attrs.type ?? '').toLowerCase();
-    if (mime.startsWith('video/')) push('video', attrs.href);
+    if (mime.startsWith('video/')) push('video', attrs.href, true);
     else if (mime.startsWith('image/')) push('image', attrs.href);
   }
 

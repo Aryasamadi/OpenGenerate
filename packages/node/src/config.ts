@@ -69,8 +69,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): NodeConfig {
     });
 
   // Validate ENCRYPTION_KEY if provided; generate an ephemeral dev key only if unset.
-  const encryptionKey = parsed.ENCRYPTION_KEY ?? SecretBox.generateKeyBase64();
-  SecretBox.fromBase64Key(encryptionKey); // throws if malformed
+  const encryptionKey = parsed.ENCRYPTION_KEY?.trim() || SecretBox.generateKeyBase64();
+  SecretBox.fromConfigString(encryptionKey); // throws if malformed
 
   return {
     botToken: parsed.BOT_TOKEN,

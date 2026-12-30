@@ -528,7 +528,7 @@ export class ContentItemRepository {
        INNER JOIN channels c ON c.id = ci.channel_id
        WHERE ci.status = 'discovered'
          AND c.status = 'active'
-       ORDER BY ci.discovered_at ASC, ci.id ASC
+       ORDER BY COALESCE(ci.published_at, ci.discovered_at) DESC, ci.id DESC
        LIMIT ?`,
       [limit],
     );
@@ -539,11 +539,42 @@ export class ContentItemRepository {
     const rows = await this.db.all<ContentItemRow>(
       `SELECT * FROM content_items
         WHERE channel_id = ? AND status = 'discovered'
-        ORDER BY discovered_at ASC, id ASC
+        ORDER BY COALESCE(published_at, discovered_at) DESC, id DESC
         LIMIT ?`,
       [channelId, limit],
     );
     return rows.map(toContentItem);
+  }
+
+  /** Return recent non-duplicate items for semantic cross-source deduplication. */
+  async listRecentByChannel(
+    channelId: number,
+    sinceSeconds = 14 * 86_400,
+    limit = 80,
+  ): Promise<ContentItem[]> {
+    const cutoff = this.clock.now() - sinceSeconds;
+    const rows = await this.db.all<ContentItemRow>(
+      `SELECT * FROM content_items
+        WHERE channel_id = ?
+          AND status <> 'duplicate'
+          AND discovered_at >= ?
+        ORDER BY discovered_at DESC, id DESC
+        LIMIT ?`,
+      [channelId, cutoff, limit],
+    );
+    return rows.map(toContentItem);
+  }
+
+  /** Recover items orphaned in `processing` state after a crashed serverless/worker run. */
+  async resetStuckProcessing(olderThanSeconds = 600): Promise<number> {
+    const cutoff = this.clock.now() - olderThanSeconds;
+    const res = await this.db.run(
+      `UPDATE content_items
+          SET status = 'failed', updated_at = ?
+        WHERE status = 'processing' AND updated_at < ?`,
+      [this.clock.now(), cutoff],
+    );
+    return res.rowsAffected;
   }
 
   async getLatestByChannel(channelId: number): Promise<ContentItem | null> {

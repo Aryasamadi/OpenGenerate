@@ -30,6 +30,12 @@ const TRACKING_PARAMS = new Set([
   '_hsenc',
   '_hsmi',
   'vero_id',
+  'amp',
+  'outputtype',
+  'share',
+  'ncid',
+  'ocid',
+  's',
 ]);
 
 const BLOCKED_HOSTNAMES = new Set([

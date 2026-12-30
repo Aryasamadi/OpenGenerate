@@ -28,9 +28,15 @@ export function encodeBase64Url(bytes: Uint8Array): string {
 }
 
 export function decodeBase64Url(str: string): Uint8Array {
-  const clean = str.replace(/=+$/, '');
+  // Normalize standard base64 (+, /) and strip accidental surrounding whitespace/quotes/padding
+  const clean = str
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
   const len = clean.length;
-  if (len % 4 === 1) throw new Error('Invalid base64url length');
+  if (len % 4 === 1) throw new Error('Invalid base64 key length');
   const outLen = Math.floor((len * 3) / 4);
   const out = new Uint8Array(outLen);
   let pos = 0;
@@ -45,6 +51,18 @@ export function decodeBase64Url(str: string): Uint8Array {
     if (i + 3 < len) out[pos++] = triple & 255;
   }
   return out;
+}
+
+function decodeKeyMaterial(raw: string): Uint8Array {
+  const trimmed = raw.trim().replace(/^['"]|['"]$/g, '');
+  if (/^[0-9a-f]{64}$/i.test(trimmed)) {
+    const out = new Uint8Array(32);
+    for (let i = 0; i < 32; i++) {
+      out[i] = Number.parseInt(trimmed.slice(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+  }
+  return decodeBase64Url(trimmed);
 }
 
 function lookupB64(code: number): number {
@@ -110,8 +128,42 @@ export class SecretBox {
     }
   }
 
-  static fromBase64Key(base64UrlKey: string, version = 1): SecretBox {
-    return new SecretBox(version, { [version]: decodeBase64Url(base64UrlKey) });
+  /** Accepts base64url, standard base64 (+/), or 64-char hex 256-bit keys. */
+  static fromBase64Key(keyInput: string, version = 1): SecretBox {
+    return new SecretBox(version, { [version]: decodeKeyMaterial(keyInput) });
+  }
+
+  /**
+   * Parse an ENCRYPTION_KEY config string supporting single key (`<key>`) or comma-separated
+   * versioned keys (`v2:<newKey>,v1:<oldKey>`) for zero-downtime key rotation.
+   */
+  static fromConfigString(rawConfig: string): SecretBox {
+    const entries = rawConfig
+      .trim()
+      .replace(/^['"]|['"]$/g, '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (entries.length === 0) {
+      throw new Error('ENCRYPTION_KEY is empty');
+    }
+    if (entries.length === 1 && !/^v\d+:/i.test(entries[0]!)) {
+      return SecretBox.fromBase64Key(entries[0]!, 1);
+    }
+    const rawKeys: Record<number, Uint8Array> = {};
+    let highestVersion = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const part = entries[i]!;
+      const m = /^v(\d+):(.+)$/i.exec(part);
+      const ver = m ? Number(m[1]) : i + 1;
+      const keyStr = m ? m[2]! : part;
+      if (!Number.isSafeInteger(ver) || ver < 1) {
+        throw new Error('Invalid ENCRYPTION_KEY version prefix');
+      }
+      rawKeys[ver] = decodeKeyMaterial(keyStr);
+      if (ver > highestVersion) highestVersion = ver;
+    }
+    return new SecretBox(highestVersion, rawKeys);
   }
 
   static generateKeyBase64(): string {

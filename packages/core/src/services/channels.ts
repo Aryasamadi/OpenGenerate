@@ -516,10 +516,26 @@ export class ChannelService {
           { limitKind: 'discussion_qa', planName: ent.plan.nameEn },
         );
       }
-      if (!channel.linkedChatId) {
+      let effectiveLinkedChatId = channel.linkedChatId;
+      if (!effectiveLinkedChatId) {
+        try {
+          const liveInfo = await this.fetchTelegramChannel(String(channel.telegramChatId));
+          if (liveInfo.linkedChatId) {
+            effectiveLinkedChatId = liveInfo.linkedChatId;
+            await this.channels.updateLinkedChatId(channel.id, liveInfo.linkedChatId);
+          }
+        } catch (err) {
+          this.logger.debug('channel.qa_linked_chat_sync_failed', {
+            channelId: channel.id,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+      if (!effectiveLinkedChatId) {
         throw new DomainError(
           'CONFLICT',
           'Link a discussion group to this channel in Telegram first, then re-verify channel permissions.',
+          { errorKey: 'qa_err_no_linked_group' },
         );
       }
     }

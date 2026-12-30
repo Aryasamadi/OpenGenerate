@@ -240,6 +240,19 @@ export class PostRepository {
     };
   }
 
+  /** Recent non-deleted/non-rejected posts for semantic deduplication, diversity & media dedupe. */
+  async listRecentByChannel(channelId: number, limit = 40): Promise<ChannelPost[]> {
+    const rows = await this.db.all<PostRow>(
+      `SELECT * FROM posts
+        WHERE channel_id = ?
+          AND status IN ('published', 'scheduled', 'approved', 'publishing', 'pending_review')
+        ORDER BY COALESCE(published_at, created_at) DESC, id DESC
+        LIMIT ?`,
+      [channelId, limit],
+    );
+    return rows.map(toPost);
+  }
+
   async listDueForPublish(limit = 20): Promise<ChannelPost[]> {
     const now = this.clock.now();
     const rows = await this.db.all<PostRow>(

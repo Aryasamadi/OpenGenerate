@@ -3,14 +3,17 @@ import type { Logger, LogLevel } from './ports.js';
 const LEVELS: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 
 const SENSITIVE_KEY =
-  /token|secret|password|passwd|api[_-]?key|authorization|cookie|private[_-]?key/i;
+  /token|secret|password|passwd|api[_-]?key|encryption[_-]?key|authorization|cookie|private[_-]?key|credentials[_-]?enc|envelope|cipher/i;
 
 /** Recursively redact sensitive keys so credentials never appear in logs. */
 export function redact(value: unknown, depth = 0): unknown {
   if (depth > 6 || value === null || value === undefined) return value;
   if (typeof value === 'string') {
-    // Also redact Telegram bot tokens embedded inside strings or URLs (/bot123456:AAH...).
-    return value.replace(/(bot)?\d{6,15}:[A-Za-z0-9_-]{25,}/g, '$1[REDACTED_TOKEN]');
+    // Redact Telegram bot tokens, Bearer tokens, and common API key prefixes embedded in strings
+    return value
+      .replace(/(bot)?\d{6,15}:[A-Za-z0-9_-]{25,}/g, '$1[REDACTED_TOKEN]')
+      .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, '$1[REDACTED]')
+      .replace(/\b(?:sk|AIza)[A-Za-z0-9_-]{16,}\b/g, '[REDACTED_KEY]');
   }
   if (Array.isArray(value)) return value.map((v) => redact(v, depth + 1));
   if (typeof value === 'object') {

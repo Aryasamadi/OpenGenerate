@@ -384,10 +384,10 @@ describe('Phase 7 QaService: linked discussion-group Q&A lifecycle, multi-turn, 
     expect(fwdRes.status).toBe('indexed_forward');
     expect(groupSentMessages).toHaveLength(0);
 
-    // 2. Human replies directly to the auto-forwarded post (even if forward_origin omitted, KV cache resolves channelMessageId=55!)
+    // 2. Human mentions OpenGenerate while replying to the auto-forwarded post (KV cache resolves channelMessageId=55!)
     const q1 = makeGroupMsg({
       message_id: 2002,
-      text: 'How much did latency drop in the benchmark?',
+      text: 'OpenGenerate How much did latency drop in the benchmark?',
       reply_to_message: {
         message_id: 2001,
         date: clock.now(),
@@ -433,12 +433,12 @@ describe('Phase 7 QaService: linked discussion-group Q&A lifecycle, multi-turn, 
     // 3. Per-user cooldown blocks Sara immediately, while another user (Ali) can ask right away
     const saraSpam = makeGroupMsg({
       message_id: 2003,
-      text: 'Another quick question?',
+      text: 'OpenGenerate Another quick question?',
       reply_to_message: autoFwd,
     });
     expect((await app.qa.handleGroupMessage(saraSpam)).status).toBe('rate_limited');
 
-    // Advance clock past Sara's 30s cooldown -> Sara sends multi-turn follow-up replying to the BOT'S reply!
+    // Advance clock past Sara's 30s cooldown -> Sara sends multi-turn follow-up replying directly to the BOT'S reply (no mention needed)!
     clock.advance(35);
     const followUp = makeGroupMsg({
       message_id: 2004,
@@ -461,14 +461,14 @@ describe('Phase 7 QaService: linked discussion-group Q&A lifecycle, multi-turn, 
     expect(groupSentMessages).toHaveLength(2);
     expect(groupSentMessages[1]?.text).toContain('Follow-up Answer');
 
-    // 4. Human-to-human reply (not post, not bot answer) & foreign channel forward are ignored
+    // 4. Ordinary human-to-human reply & unaddressed replies are strictly ignored
     const humanChat = makeGroupMsg({
       message_id: 2005,
       from: { id: 5002, is_bot: false, first_name: 'Ali' },
       text: 'I totally agree with you Sara!',
       reply_to_message: q1,
     });
-    expect((await app.qa.handleGroupMessage(humanChat)).reason).toBe('not_post_or_bot_reply');
+    expect((await app.qa.handleGroupMessage(humanChat)).reason).toBe('not_addressed_to_bot');
 
     const foreignFwdReply = makeGroupMsg({
       message_id: 2006,
@@ -485,14 +485,14 @@ describe('Phase 7 QaService: linked discussion-group Q&A lifecycle, multi-turn, 
         text: 'Unrelated post',
       }),
     });
-    expect((await app.qa.handleGroupMessage(foreignFwdReply)).reason).toBe('not_post_or_bot_reply');
+    expect((await app.qa.handleGroupMessage(foreignFwdReply)).reason).toBe('not_addressed_to_bot');
 
     // 5. Telegram 429 retry: answer is saved BEFORE sendMessage, so retry sends saved answer with ZERO extra AI calls!
     tgSendMode = 'rate429';
     const q429 = makeGroupMsg({
       message_id: 2007,
       from: { id: 5002, is_bot: false, first_name: 'Ali' },
-      text: 'Does this support Postgres too?',
+      text: '@opengenerate_bot Does this support Postgres too?',
       reply_to_message: autoFwd,
     });
     const r429 = await app.qa.handleGroupMessage(q429);
@@ -527,7 +527,7 @@ describe('Phase 7 QaService: linked discussion-group Q&A lifecycle, multi-turn, 
     const qUntracked = makeGroupMsg({
       message_id: 2091,
       from: { id: 5003, is_bot: false, first_name: 'Nima' },
-      text: 'What time is the livestream?',
+      text: 'OpenGenerate What time is the livestream?',
       reply_to_message: untrackedFwd,
     });
     expect((await app.qa.handleGroupMessage(qUntracked)).status).toBe('queued');
@@ -539,13 +539,13 @@ describe('Phase 7 QaService: linked discussion-group Q&A lifecycle, multi-turn, 
     const qUntrackedBlocked = makeGroupMsg({
       message_id: 2092,
       from: { id: 5004, is_bot: false, first_name: 'Reza' },
-      text: 'What time again?',
+      text: 'OpenGenerate What time again?',
       reply_to_message: untrackedFwd,
     });
     expect((await app.qa.handleGroupMessage(qUntrackedBlocked)).reason).toBe('untracked_post');
     await app.channels.updateContentConfig(10, channel.id, { qaOnlyTrackedPosts: false });
 
-    // 7. Mention trigger mode, global automation off, banned asker & 403/AI failure isolation
+    // 7. Unaddressed reply, global automation off, banned asker & 403/AI failure isolation
     await app.channels.updateContentConfig(10, channel.id, { qaTriggerMode: 'mention' });
     expect(
       (
@@ -558,7 +558,7 @@ describe('Phase 7 QaService: linked discussion-group Q&A lifecycle, multi-turn, 
           }),
         )
       ).reason,
-    ).toBe('trigger_required');
+    ).toBe('not_addressed_to_bot');
 
     // Global automation OFF stops Q&A cleanly
     await app.platformSettings.setGlobalAutomation(1, false);
@@ -568,7 +568,7 @@ describe('Phase 7 QaService: linked discussion-group Q&A lifecycle, multi-turn, 
           makeGroupMsg({
             message_id: 2101,
             from: { id: 5005, is_bot: false, first_name: 'Mina' },
-            text: 'Can you explain this?',
+            text: 'OpenGenerate Can you explain this?',
             reply_to_message: autoFwd,
           }),
         )
@@ -585,7 +585,7 @@ describe('Phase 7 QaService: linked discussion-group Q&A lifecycle, multi-turn, 
           makeGroupMsg({
             message_id: 2102,
             from: { id: 5006, is_bot: false, first_name: 'Troll' },
-            text: 'Why?',
+            text: 'OpenGenerate Why?',
             reply_to_message: autoFwd,
           }),
         )
@@ -598,7 +598,7 @@ describe('Phase 7 QaService: linked discussion-group Q&A lifecycle, multi-turn, 
       makeGroupMsg({
         message_id: 2103,
         from: { id: 5007, is_bot: false, first_name: 'Omid' },
-        text: 'Will this fail gracefully?',
+        text: 'OpenGenerate Will this fail gracefully?',
         reply_to_message: autoFwd,
       }),
     );
@@ -613,7 +613,7 @@ describe('Phase 7 QaService: linked discussion-group Q&A lifecycle, multi-turn, 
       makeGroupMsg({
         message_id: 2104,
         from: { id: 5008, is_bot: false, first_name: 'Laleh' },
-        text: 'What if AI is down?',
+        text: 'OpenGenerate What if AI is down?',
         reply_to_message: autoFwd,
       }),
     );
