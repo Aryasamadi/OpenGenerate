@@ -222,6 +222,7 @@ export class AiProviderRepository {
     id: number,
     patch: Partial<{
       name: string;
+      adapter: AiAdapterKind;
       baseUrl: string;
       apiKeyEnc: string | null;
       extraHeadersEnc: string | null;
@@ -238,6 +239,7 @@ export class AiProviderRepository {
       params.push(val);
     };
     if (patch.name !== undefined) add('name', patch.name);
+    if (patch.adapter !== undefined) add('adapter', patch.adapter);
     if (patch.baseUrl !== undefined) add('base_url', patch.baseUrl);
     if (patch.apiKeyEnc !== undefined) add('api_key_enc', patch.apiKeyEnc);
     if (patch.extraHeadersEnc !== undefined) add('extra_headers_enc', patch.extraHeadersEnc);

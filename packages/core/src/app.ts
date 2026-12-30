@@ -6,6 +6,7 @@ import { createConsoleLogger } from './logging.js';
 import type { Clock, HttpFetch, JobKicker, KvStore, Logger, SqlDriver } from './ports.js';
 import type { SecretBox } from './security/crypto.js';
 import { AiService } from './services/ai.js';
+import { ArticleLinkService } from './services/articles.js';
 import { BillingService } from './services/billing.js';
 import { BroadcastService } from './services/broadcasts.js';
 import { ChannelService } from './services/channels.js';
@@ -22,6 +23,7 @@ import { SupportService } from './services/support.js';
 import { UiTextService } from './services/ui-texts.js';
 import { UserManagementService } from './services/user-management.js';
 import { WalletService } from './services/wallet.js';
+import { ArticleLinkRepository } from './storage/article-links-repository.js';
 import {
   MandatoryChannelRepository,
   SupportTicketRepository,
@@ -95,6 +97,8 @@ export interface OpenGenerateApp {
   readonly contentItems: ContentItemRepository;
   readonly ai: AiService;
   readonly posts: PostRepository;
+  readonly articleLinks: ArticleLinkRepository;
+  readonly articles: ArticleLinkService;
   readonly pipeline: PipelineService;
   readonly qaInteractions: QaInteractionRepository;
   readonly qa: QaService;
@@ -109,8 +113,10 @@ export interface OpenGenerateApp {
   scheduleDueSources(limit?: number): Promise<number>;
   /** Enqueue pending AI content processing & due post publishing jobs. */
   schedulePipeline(limit?: number): Promise<{ processJobs: number; publishJobs: number }>;
-  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs, tokens, stale items, AI logs & Q&A history). */
+  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs, tokens, stale items, AI logs, article links & Q&A history). */
   scheduleMaintenance(): Promise<void>;
+  /** Register localized Telegram slash commands (`setMyCommands`) in Persian and English (best-effort). */
+  registerBotCommands(): Promise<void>;
 }
 
 const systemClock: Clock = { now: () => Math.floor(Date.now() / 1000) };
@@ -149,6 +155,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
   const aiUsageRepo = new AiUsageRepository(deps.db, clock);
 
   const posts = new PostRepository(deps.db, clock);
+  const articleLinks = new ArticleLinkRepository(deps.db, clock);
   const qaInteractions = new QaInteractionRepository(deps.db, clock);
   const broadcastRepo = new BroadcastRepository(deps.db, clock);
 
@@ -171,7 +178,16 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
   const uiTexts = new UiTextService(uiTextRepo, audit, userMgmt);
 
   const wallet = new WalletService(walletRepo, users, audit, userMgmt);
-  const plans = new PlanService(planRepo, subRepo, usageRepo, audit, clock, userMgmt);
+  const plans = new PlanService(
+    planRepo,
+    subRepo,
+    usageRepo,
+    audit,
+    clock,
+    userMgmt,
+    users,
+    channelRepo,
+  );
   const promos = new PromoService(promoRepo, audit, clock, userMgmt);
   const referrals = new ReferralService(users, referralRepo, wallet, settings, audit, userMgmt);
   const billing = new BillingService(
@@ -231,6 +247,15 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     deps.secretBox,
     deps.allowPrivateSourceUrls ?? false,
   );
+  const articles = new ArticleLinkService(
+    articleLinks,
+    channelRepo,
+    posts,
+    users,
+    deps.api,
+    clock,
+    logger,
+  );
   const pipeline = new PipelineService(
     posts,
     contentItems,
@@ -246,6 +271,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     plans,
     platformSettings,
     sources,
+    articles,
   );
   const qa = new QaService(
     qaInteractions,
@@ -348,6 +374,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     const prunedItems = await sources.pruneStaleItems();
     const prunedAiLogs = await ai.pruneOldUsageLogs();
     const prunedQaLogs = await qa.pruneOldInteractions();
+    const prunedArticleLinks = await articles.pruneExpired();
     logger.info('system.maintenance.completed', {
       prunedUpdates,
       prunedJobs,
@@ -357,6 +384,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
       prunedItems,
       prunedAiLogs,
       prunedQaLogs,
+      prunedArticleLinks,
     });
   });
 
@@ -382,6 +410,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     channels,
     sources,
     ai,
+    articles,
     pipeline,
     qa,
     broadcasts,
@@ -411,6 +440,8 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     contentItems,
     ai,
     posts,
+    articleLinks,
+    articles,
     pipeline,
     qaInteractions,
     qa,
@@ -454,6 +485,42 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
         {},
         { idempotencyKey: `maint:${hourBucket}`, priority: 500 },
       );
+    },
+
+    async registerBotCommands(): Promise<void> {
+      try {
+        await deps.api.call('setMyCommands', {
+          commands: [
+            { command: 'start', description: 'منوی اصلی' },
+            { command: 'create', description: 'ساخت پنل و مدیریت کانال‌ها' },
+            { command: 'channels', description: 'کانال‌های من' },
+            { command: 'subscribe', description: 'اشتراک، پلن‌ها و کیف پول' },
+            { command: 'profile', description: 'حساب کاربری و دعوت دوستان' },
+            { command: 'lang', description: 'تغییر زبان (فارسی / English)' },
+            { command: 'support', description: 'پشتیبانی' },
+            { command: 'help', description: 'راهنما و دستورات' },
+            { command: 'cancel', description: 'لغو عملیات جاری' },
+          ],
+          language_code: 'fa',
+        });
+        await deps.api.call('setMyCommands', {
+          commands: [
+            { command: 'start', description: 'Main menu' },
+            { command: 'create', description: 'Create panel & manage channels' },
+            { command: 'channels', description: 'My channels' },
+            { command: 'subscribe', description: 'Subscription, plans & wallet' },
+            { command: 'profile', description: 'Account & referrals' },
+            { command: 'lang', description: 'Change language' },
+            { command: 'support', description: 'Support' },
+            { command: 'help', description: 'Help & commands' },
+            { command: 'cancel', description: 'Cancel current action' },
+          ],
+        });
+      } catch (err) {
+        logger.warn('bot.set_my_commands_failed', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     },
   };
 }

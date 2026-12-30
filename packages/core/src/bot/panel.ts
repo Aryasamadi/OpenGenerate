@@ -6,6 +6,7 @@ import { type BotApi, TelegramApiError } from '../telegram/api.js';
 export interface ScreenView {
   text: string;
   keyboard?: InlineKeyboardButton[][];
+  disableWebPagePreview?: boolean;
 }
 
 export function inlineButton(text: string, callbackData: string): InlineKeyboardButton {

@@ -748,6 +748,50 @@ export const migrations: Migration[] = [
       ),
     ],
   },
+  {
+    id: '0010_ux_redesign_deeplinks_onboarding',
+    steps: [
+      {
+        op: 'addColumn',
+        table: 'users',
+        column: col.integer('panel_initialized').notNull().default(0).build(),
+      },
+      {
+        op: 'addColumn',
+        table: 'users',
+        column: col.integer('free_plan_claimed').notNull().default(0).build(),
+      },
+      createTable(
+        table(
+          'article_links',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.text('token').notNull().unique(), // 128-bit opaque base64url token (never exposes DB IDs)
+            col.integer('post_id').notNull().unique(), // 1:1 with published post — prevents duplicates
+            col.integer('channel_id').notNull(),
+            col.integer('telegram_chat_id').notNull(),
+            col.integer('telegram_message_id').notNull(),
+            col.text('channel_username_snapshot'), // snapshot from Telegram API; live username preferred when available
+            col.text('title').notNull(),
+            col.text('full_body_html').notNull(),
+            col.text('source_url'),
+            col.text('media_type'), // photo | video | NULL
+            col.text('media_url'),
+            col.integer('is_public_channel').notNull().default(0),
+            col.integer('expires_at'), // NULL = no expiry
+            col.integer('is_active').notNull().default(1),
+            col.integer('views_count').notNull().default(0),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            index('idx_article_links_channel', ['channel_id', 'created_at']),
+            index('idx_article_links_expires', ['expires_at']),
+          ],
+        ),
+      ),
+    ],
+  },
 ];
 
 /** Fold migrations into the current schema. Throws on inconsistent history. */

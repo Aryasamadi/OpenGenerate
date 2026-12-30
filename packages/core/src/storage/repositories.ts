@@ -45,6 +45,8 @@ export interface User {
   panelMessageId: number | null;
   referralCode: string | null;
   referredBy: number | null;
+  panelInitialized: boolean;
+  freePlanClaimed: boolean;
   createdAt: number;
   updatedAt: number;
   lastSeenAt: number;
@@ -64,6 +66,8 @@ interface UserRow {
   panel_message_id: number | null;
   referral_code?: string | null;
   referred_by?: number | null;
+  panel_initialized?: number;
+  free_plan_claimed?: number;
   created_at: number;
   updated_at: number;
   last_seen_at: number;
@@ -85,6 +89,8 @@ function toUser(r: UserRow): User {
     referralCode: r.referral_code ?? null,
     referredBy:
       r.referred_by === null || r.referred_by === undefined ? null : Number(r.referred_by),
+    panelInitialized: Number(r.panel_initialized ?? 0) !== 0,
+    freePlanClaimed: Number(r.free_plan_claimed ?? 0) !== 0,
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
     lastSeenAt: Number(r.last_seen_at),
@@ -177,6 +183,31 @@ export class UserRepository {
       this.clock.now(),
       userId,
     ]);
+  }
+
+  async markPanelInitialized(userId: number): Promise<boolean> {
+    const res = await this.db.run(
+      'UPDATE users SET panel_initialized = 1, updated_at = ? WHERE id = ? AND panel_initialized = 0',
+      [this.clock.now(), userId],
+    );
+    return res.rowsAffected === 1;
+  }
+
+  /** Atomic CAS: guarantees a user can claim a time-limited free trial at most once. */
+  async claimFreePlanOnce(userId: number): Promise<boolean> {
+    const res = await this.db.run(
+      'UPDATE users SET free_plan_claimed = 1, updated_at = ? WHERE id = ? AND free_plan_claimed = 0',
+      [this.clock.now(), userId],
+    );
+    return res.rowsAffected === 1;
+  }
+
+  /** Rollback helper if subscription creation fails right after claimFreePlanOnce. */
+  async releaseFreePlanClaim(userId: number): Promise<void> {
+    await this.db.run(
+      'UPDATE users SET free_plan_claimed = 0, updated_at = ? WHERE id = ? AND free_plan_claimed = 1',
+      [this.clock.now(), userId],
+    );
   }
 
   async getByReferralCode(code: string): Promise<User | null> {

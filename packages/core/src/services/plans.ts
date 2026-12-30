@@ -74,10 +74,45 @@ const STARTER_PLANS: readonly CreatePlanInput[] = [
 export interface UserEntitlements {
   plan: Plan;
   subscription: Subscription | null;
+  /** True when the user currently holds an active paid/free plan; false when free plan is disabled or free trial expired. */
+  hasActivePlan: boolean;
+  /** True when the user already claimed a time-limited free trial that has since expired. */
+  isExpiredFreeTrial: boolean;
   usageToday: {
     aiRequests: number;
     postsPublished: number;
     qaAnswers: number;
+  };
+}
+
+export interface InitializePanelResult {
+  initializedNow: boolean;
+  freePlanAssigned: boolean;
+  plan: Plan | null;
+  hasActivePlan: boolean;
+}
+
+function zeroCapacityPlan(now: number): Plan {
+  return {
+    id: 0,
+    slug: 'none',
+    nameEn: 'No Active Plan',
+    nameFa: 'بدون اشتراک فعال',
+    descriptionEn: 'Subscribe to a plan to activate channels and automation.',
+    descriptionFa: 'برای فعال‌سازی کانال‌ها و خودکارسازی، یکی از پلن‌ها را تهیه کنید.',
+    priceStars: 0,
+    durationDays: 0,
+    maxChannels: 0,
+    maxSourcesPerChannel: 0,
+    dailyAiRequests: 0,
+    dailyPosts: 0,
+    allowPrivateAi: false,
+    allowDiscussionQa: false,
+    sortOrder: 999,
+    isActive: false,
+    isDefault: false,
+    createdAt: now,
+    updatedAt: now,
   };
 }
 
@@ -89,6 +124,8 @@ export class PlanService {
     private readonly audit: AuditRepository,
     private readonly clock: Clock,
     private readonly userMgmt: UserManagementService,
+    private readonly users?: import('../storage/repositories.js').UserRepository,
+    private readonly channels?: import('../storage/phase3-repositories.js').ChannelRepository,
   ) {}
 
   /** Idempotently seed starter plans if the plans table is empty. */
@@ -101,6 +138,12 @@ export class PlanService {
         // Safe under concurrent cold starts on unique slug.
       }
     }
+  }
+
+  /** Retrieve the configured Free / default plan (whether active or disabled). */
+  async getFreePlan(): Promise<Plan | null> {
+    await this.ensureDefaultPlans();
+    return (await this.plans.getDefaultPlan()) ?? (await this.plans.getBySlug('free'));
   }
 
   async listPublicPlans(): Promise<Plan[]> {
@@ -164,9 +207,6 @@ export class PlanService {
     await this.userMgmt.assertSuperAdmin(actorId);
     const existing = await this.plans.getById(planId);
     if (!existing) throw new DomainError('NOT_FOUND', `Plan #${planId} not found.`);
-    if (existing.isDefault && patch.isActive === false) {
-      throw new DomainError('CONFLICT', 'Cannot deactivate the default Free plan.');
-    }
     validatePlanNumbers({
       priceStars: patch.priceStars ?? existing.priceStars,
       durationDays: patch.durationDays ?? existing.durationDays,
@@ -222,15 +262,118 @@ export class PlanService {
     });
   }
 
+  /**
+   * Determine whether an existing or new user has already initialized their panel.
+   * Preserves 100% seamless access for pre-migration users who already own channels,
+   * hold an active subscription, or have an admin role.
+   */
+  async isUserPanelInitialized(
+    user: Pick<import('../storage/repositories.js').User, 'id' | 'role' | 'panelInitialized'>,
+  ): Promise<boolean> {
+    if (user.panelInitialized || user.role !== 'user') return true;
+    const [activeSub, channelCount] = await Promise.all([
+      this.subs.getActiveForUser(user.id),
+      this.channels ? this.channels.countNonArchivedByOwner(user.id) : Promise.resolve(0),
+    ]);
+    return activeSub !== null || channelCount > 0;
+  }
+
+  /**
+   * Initialize a user's panel (via "Create Panel / ساخت پنل" or `/create`).
+   * Assigns the super-admin-configured Free Plan once (if enabled and user has no active plan),
+   * enforces time-limited duration via an explicit subscription record, and never overwrites paid plans.
+   */
+  async initializeUserPanel(userId: number): Promise<InitializePanelResult> {
+    await this.ensureDefaultPlans();
+    const user = this.users ? await this.users.getById(userId) : null;
+    if (!user || user.isBanned) {
+      throw new DomainError('FORBIDDEN', 'Account is not authorized.');
+    }
+
+    const initializedNow = this.users ? await this.users.markPanelInitialized(userId) : false;
+    if (user.role === 'user' && this.users) {
+      await this.users.setRole(userId, 'channel_admin');
+    }
+
+    // Never overwrite an existing active subscription (paid or active free trial)
+    const activeSub = await this.subs.getActiveForUser(userId);
+    if (activeSub) {
+      const existingPlan = await this.plans.getById(activeSub.planId);
+      return {
+        initializedNow,
+        freePlanAssigned: false,
+        plan: existingPlan,
+        hasActivePlan: existingPlan !== null,
+      };
+    }
+
+    const freePlan = await this.getFreePlan();
+    let freePlanAssigned = false;
+
+    if (freePlan?.isActive && this.users) {
+      const claimed = await this.users.claimFreePlanOnce(userId);
+      if (claimed) {
+        try {
+          await this.activatePlanForUser(userId, freePlan.id, null);
+          freePlanAssigned = true;
+        } catch (err) {
+          await this.users.releaseFreePlanClaim(userId).catch(() => undefined);
+          throw err;
+        }
+      }
+    }
+
+    if (initializedNow || freePlanAssigned) {
+      await this.audit.record({
+        actorId: userId,
+        action: 'user.panel_initialized',
+        targetType: 'user',
+        targetId: String(userId),
+        details: {
+          freePlanAssigned,
+          freePlanId: freePlan?.id ?? null,
+          freePlanActive: freePlan?.isActive ?? false,
+        },
+      });
+    }
+
+    const ent = await this.getUserEntitlements(userId);
+    return {
+      initializedNow,
+      freePlanAssigned,
+      plan: ent.hasActivePlan ? ent.plan : null,
+      hasActivePlan: ent.hasActivePlan,
+    };
+  }
+
   async getUserEntitlements(userId: number): Promise<UserEntitlements> {
     await this.ensureDefaultPlans();
-    const sub = await this.subs.getActiveForUser(userId);
+    const [sub, user] = await Promise.all([
+      this.subs.getActiveForUser(userId),
+      this.users ? this.users.getById(userId) : Promise.resolve(null),
+    ]);
+
     let plan: Plan | null = sub ? await this.plans.getById(sub.planId) : null;
+    let hasActivePlan = Boolean(plan);
+    let isExpiredFreeTrial = false;
+
     if (!plan) {
-      plan = (await this.plans.getDefaultPlan()) ?? (await this.plans.list(false))[0] ?? null;
-    }
-    if (!plan) {
-      throw new Error('No subscription plans configured');
+      const freePlan = await this.getFreePlan();
+      if (freePlan?.isActive) {
+        if (freePlan.durationDays > 0 && user?.freePlanClaimed) {
+          // User already consumed their time-limited free trial and it has expired.
+          plan = zeroCapacityPlan(this.clock.now());
+          hasActivePlan = false;
+          isExpiredFreeTrial = true;
+        } else {
+          plan = freePlan;
+          hasActivePlan = true;
+        }
+      } else {
+        // Super admin disabled the Free Plan (and user has no active paid subscription).
+        plan = zeroCapacityPlan(this.clock.now());
+        hasActivePlan = false;
+      }
     }
 
     const [aiRequests, postsPublished, qaAnswers] = await Promise.all([
@@ -242,6 +385,8 @@ export class PlanService {
     return {
       plan,
       subscription: sub,
+      hasActivePlan,
+      isExpiredFreeTrial,
       usageToday: { aiRequests, postsPublished, qaAnswers },
     };
   }
@@ -256,13 +401,13 @@ export class PlanService {
     let limit: number;
     switch (metric) {
       case 'ai_requests':
-        limit = ent.plan.dailyAiRequests;
+        limit = ent.hasActivePlan ? ent.plan.dailyAiRequests : 0;
         break;
       case 'posts_published':
-        limit = ent.plan.dailyPosts;
+        limit = ent.hasActivePlan ? ent.plan.dailyPosts : 0;
         break;
       case 'qa_answers':
-        limit = ent.plan.allowDiscussionQa ? ent.plan.dailyAiRequests : 0;
+        limit = ent.hasActivePlan && ent.plan.allowDiscussionQa ? ent.plan.dailyAiRequests : 0;
         break;
     }
     const res = await this.usage.consumeIfWithinLimit(userId, metric, limit, amount);

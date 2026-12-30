@@ -1,3 +1,4 @@
+import type { InlineKeyboardMarkup } from '@grammyjs/types';
 import { validateTelegramHtml } from '../i18n/html-validator.js';
 import type { JobQueue } from '../jobs/queue.js';
 import {
@@ -13,6 +14,7 @@ import {
   nextUtcMidnight,
 } from '../pipeline/schedule.js';
 import type { Clock, Logger } from '../ports.js';
+import { buildTelegramPostUrl } from '../storage/article-links-repository.js';
 import type { Channel, ChannelRepository } from '../storage/phase3-repositories.js';
 import type {
   ContentItem,
@@ -26,7 +28,9 @@ import type {
 } from '../storage/phase6-repositories.js';
 import type { AuditRepository, PageResult, UserRepository } from '../storage/repositories.js';
 import { type BotApi, TelegramApiError } from '../telegram/api.js';
+import { escapeHtml } from '../telegram/html.js';
 import type { AiService } from './ai.js';
+import type { ArticleLinkService } from './articles.js';
 import { DomainError } from './errors.js';
 import type { PlanService } from './plans.js';
 import type { PlatformSettingsService } from './platform-settings.js';
@@ -45,6 +49,7 @@ export interface PublishPostResult {
   postId: number;
   post?: ChannelPost;
   telegramMessageId?: number;
+  articleToken?: string;
   scheduledFor?: number;
   reason?: string;
   error?: string;
@@ -67,7 +72,62 @@ export interface EndToEndTestResult {
   latencyMs: number;
 }
 
+export type DiagnosticStageKey =
+  | 'channel_permissions'
+  | 'ai_connection'
+  | 'content_extraction'
+  | 'ai_generation'
+  | 'formatting'
+  | 'telegram_publish';
+
+export type DiagnosticFailureCode =
+  | 'incorrect_channel_config'
+  | 'missing_bot_permissions'
+  | 'missing_publish_permissions'
+  | 'channel_paused'
+  | 'no_ai_provider'
+  | 'no_ai_model'
+  | 'provider_circuit_open'
+  | 'provider_connection_failed'
+  | 'invalid_api_key'
+  | 'unsupported_model'
+  | 'ai_rate_limited'
+  | 'invalid_ai_response'
+  | 'ai_request_failed'
+  | 'content_extraction_failed'
+  | 'formatting_error'
+  | 'telegram_api_error';
+
+export interface DiagnosticStageResult {
+  key: DiagnosticStageKey;
+  status: 'ok' | 'warn' | 'fail' | 'skipped';
+  code?: DiagnosticFailureCode;
+  detail?: string;
+  latencyMs?: number;
+}
+
+export interface ChannelDiagnosticResult {
+  ok: boolean;
+  channel: Channel;
+  stages: DiagnosticStageResult[];
+  sourceName: string;
+  usedSyntheticSample: boolean;
+  renderedHtml: string | null;
+  aiProviderName: string | null;
+  aiModelId: string | null;
+  relevanceScore: number | null;
+  isAd: boolean | null;
+  blockedKeyword: string | null;
+  wouldPublish: boolean;
+  testMessageId: number | null;
+  testPostUrl: string | null;
+  totalLatencyMs: number;
+  technicalDetails: string[];
+}
+
 export class PipelineService {
+  private botInfoCache: { id: number; username: string | null } | null = null;
+
   constructor(
     private readonly posts: PostRepository,
     private readonly items: ContentItemRepository,
@@ -83,6 +143,7 @@ export class PipelineService {
     private readonly plans: PlanService,
     private readonly platformSettings: PlatformSettingsService,
     private readonly sourceService: SourceService,
+    private readonly articles?: ArticleLinkService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -423,11 +484,74 @@ export class PipelineService {
       };
     }
 
+    // Prepare optional opaque "Continue Reading / ادامه مطلب" deep-link button before dispatch
+    let pendingArticleToken: string | null = null;
+    let replyMarkup: InlineKeyboardMarkup | undefined;
+    if (this.articles && channel.contentConfig.continueReadingEnabled) {
+      const botInfo = await this.getBotInfo();
+      if (botInfo?.username) {
+        pendingArticleToken = this.articles.generateToken();
+        const label = channel.language.toLowerCase().startsWith('fa')
+          ? '📖 ادامه مطلب'
+          : '📖 Continue Reading';
+        replyMarkup = {
+          inline_keyboard: [
+            [
+              {
+                text: label,
+                url: this.articles.buildDeepLinkUrl(botInfo.username, pendingArticleToken),
+              },
+            ],
+          ],
+        };
+      }
+    }
+
     // Dispatch to Telegram Bot API
     try {
-      const sentMessageId = await this.sendPostToTelegram(channel, claimed);
+      const sent = await this.sendPostToTelegram(channel, claimed, replyMarkup);
+      const sentMessageId = sent.messageId;
       const published = (await this.posts.markPublished(claimed.id, sentMessageId))!;
       await this.items.setStatus(claimed.contentItemId, 'published');
+
+      // Non-fatal live channel username self-healing when Telegram reports a renamed handle
+      if (sent.chatUsername && sent.chatUsername !== channel.username) {
+        await this.channels.updateUsername(channel.id, sent.chatUsername).catch((e) => {
+          this.logger.debug('pipeline.channel_username_refresh_failed', {
+            channelId: channel.id,
+            error: e instanceof Error ? e.message : String(e),
+          });
+        });
+      }
+
+      // Persist 1:1 opaque deep-link record ONLY after Telegram confirms delivery (zero orphans!)
+      let savedToken: string | undefined;
+      if (this.articles && pendingArticleToken) {
+        try {
+          const sourceItem = await this.items.getById(claimed.contentItemId);
+          const fullBodyHtml = buildFullArticleBody(claimed, sourceItem);
+          const link = await this.articles.savePublishedArticleLink({
+            token: pendingArticleToken,
+            postId: claimed.id,
+            channel,
+            telegramMessageId: sentMessageId,
+            observedChannelUsername: sent.chatUsername,
+            title: claimed.title,
+            fullBodyHtml,
+            sourceUrl: claimed.sourceUrl,
+            mediaType: claimed.mediaType,
+            mediaUrl: claimed.mediaUrl,
+          });
+          savedToken = link.token;
+        } catch (linkErr) {
+          this.logger.warn('pipeline.article_link_save_failed', {
+            postId: claimed.id,
+            channelId: channel.id,
+            error: linkErr instanceof Error ? linkErr.message : String(linkErr),
+          });
+        }
+      }
+
       await this.audit.record({
         actorId: opts?.actorId ?? null,
         action: opts?.allowUncertain ? 'post.uncertain_retry_published' : 'post.published',
@@ -438,6 +562,7 @@ export class PipelineService {
           telegramMessageId: sentMessageId,
           manual,
           mediaType: claimed.mediaType,
+          hasArticleLink: Boolean(savedToken),
         },
       });
       return {
@@ -445,6 +570,7 @@ export class PipelineService {
         postId: claimed.id,
         post: published,
         telegramMessageId: sentMessageId,
+        articleToken: savedToken,
       };
     } catch (err) {
       if (err instanceof TelegramApiError) {
@@ -515,7 +641,19 @@ export class PipelineService {
     }
   }
 
-  private async sendPostToTelegram(channel: Channel, post: ChannelPost): Promise<number> {
+  private async sendPostToTelegram(
+    channel: Channel,
+    post: ChannelPost,
+    replyMarkup?: InlineKeyboardMarkup,
+  ): Promise<{ messageId: number; chatUsername: string | null }> {
+    const extractUsername = (chat: unknown): string | null => {
+      if (chat && typeof chat === 'object' && 'username' in chat) {
+        const u = (chat as { username?: unknown }).username;
+        if (typeof u === 'string' && u.trim()) return u.trim();
+      }
+      return null;
+    };
+
     if (post.mediaType === 'photo' && post.mediaUrl) {
       try {
         const msg = await this.api.call('sendPhoto', {
@@ -523,8 +661,9 @@ export class PipelineService {
           photo: post.mediaUrl,
           caption: post.renderedHtml,
           parse_mode: 'HTML',
+          reply_markup: replyMarkup,
         });
-        return msg.message_id;
+        return { messageId: msg.message_id, chatUsername: extractUsername(msg.chat) };
       } catch (err) {
         // If remote image URL fails Telegram fetch (400), degrade cleanly to text message
         if (!(err instanceof TelegramApiError && err.code === 400)) throw err;
@@ -540,8 +679,9 @@ export class PipelineService {
           video: post.mediaUrl,
           caption: post.renderedHtml,
           parse_mode: 'HTML',
+          reply_markup: replyMarkup,
         });
-        return msg.message_id;
+        return { messageId: msg.message_id, chatUsername: extractUsername(msg.chat) };
       } catch (err) {
         if (!(err instanceof TelegramApiError && err.code === 400)) throw err;
         this.logger.warn('pipeline.publish.video_fallback_to_text', {
@@ -555,8 +695,9 @@ export class PipelineService {
       chat_id: channel.telegramChatId,
       text: post.renderedHtml,
       parse_mode: 'HTML',
+      reply_markup: replyMarkup,
     });
-    return sent.message_id;
+    return { messageId: sent.message_id, chatUsername: extractUsername(sent.chat) };
   }
 
   // ---------------------------------------------------------------------------
@@ -687,6 +828,9 @@ export class PipelineService {
   async deletePost(actorId: number, postId: number): Promise<ChannelPost> {
     const { post, channel } = await this.getPostForActor(actorId, postId);
     const updated = (await this.posts.softDelete(post.id))!;
+    if (this.articles) {
+      await this.articles.deactivateForPost(post.id).catch(() => undefined);
+    }
     await this.audit.record({
       actorId,
       action: 'post.deleted',
@@ -730,7 +874,7 @@ export class PipelineService {
   }
 
   // ---------------------------------------------------------------------------
-  // End-to-End Dry-Run Test (Source + AI + Channel Rules + Formatting)
+  // End-to-End Dry-Run Test & 5-Stage Independent Channel/AI Diagnostic
   // ---------------------------------------------------------------------------
 
   async runEndToEndTest(actorId: number, channelId: number): Promise<EndToEndTestResult> {
@@ -877,6 +1021,511 @@ export class PipelineService {
     };
   }
 
+  /**
+   * Complete 5-stage independent diagnostic workflow for a channel:
+   * 1. Channel configuration & live Telegram bot publishing permissions.
+   * 2. AI provider & default model readiness.
+   * 3. Content source extraction (or built-in sample if no sources added yet — NEVER silently swallows errors!).
+   * 4. Live AI generation + Telegram HTML formatting validation.
+   * 5. Optional live test post delivery to the channel (`opts.sendTestPost`).
+   */
+  async runChannelDiagnostic(
+    actorId: number,
+    channelId: number,
+    opts?: { sendTestPost?: boolean },
+  ): Promise<ChannelDiagnosticResult> {
+    const channel = await this.assertChannelAccess(actorId, channelId);
+    const totalStarted = Date.now();
+    const stages: DiagnosticStageResult[] = [];
+    const technicalDetails: string[] = [];
+
+    let canPublishToChannel = channel.botCanPost && channel.status !== 'archived';
+    let liveChannelUsername = channel.username;
+
+    // Stage 1: Live Telegram Channel & Bot Permissions
+    const permStarted = Date.now();
+    try {
+      const botInfo = await this.getBotInfo();
+      const chat = await this.api.call('getChat', { chat_id: channel.telegramChatId });
+      if ('username' in chat && typeof chat.username === 'string' && chat.username.trim()) {
+        liveChannelUsername = chat.username.trim();
+      }
+      if (!botInfo) {
+        if (!channel.botCanPost) {
+          canPublishToChannel = false;
+          stages.push({
+            key: 'channel_permissions',
+            status: 'fail',
+            code: 'missing_publish_permissions',
+            detail: 'Bot lacks Post Messages permission.',
+            latencyMs: Math.max(1, Date.now() - permStarted),
+          });
+        } else {
+          stages.push({
+            key: 'channel_permissions',
+            status: channel.status === 'paused' ? 'warn' : 'ok',
+            code: channel.status === 'paused' ? 'channel_paused' : undefined,
+            latencyMs: Math.max(1, Date.now() - permStarted),
+          });
+        }
+      } else {
+        const member = await this.api.call('getChatMember', {
+          chat_id: channel.telegramChatId,
+          user_id: botInfo.id,
+        });
+        const isAdmin = member.status === 'administrator' || member.status === 'creator';
+        const canPost =
+          member.status === 'creator' ||
+          (member.status === 'administrator' && member.can_post_messages === true);
+        if (!isAdmin) {
+          canPublishToChannel = false;
+          stages.push({
+            key: 'channel_permissions',
+            status: 'fail',
+            code: 'missing_bot_permissions',
+            detail: `Bot status in channel is "${member.status}" (must be administrator).`,
+            latencyMs: Math.max(1, Date.now() - permStarted),
+          });
+          technicalDetails.push(`Telegram bot member status: ${member.status}`);
+        } else if (!canPost) {
+          canPublishToChannel = false;
+          stages.push({
+            key: 'channel_permissions',
+            status: 'fail',
+            code: 'missing_publish_permissions',
+            detail: 'Bot is admin but lacks "Post Messages" permission.',
+            latencyMs: Math.max(1, Date.now() - permStarted),
+          });
+          technicalDetails.push('Telegram administrator missing can_post_messages=true');
+        } else if (channel.status === 'paused') {
+          canPublishToChannel = true;
+          stages.push({
+            key: 'channel_permissions',
+            status: 'warn',
+            code: 'channel_paused',
+            detail: 'Bot permissions OK, channel automation is currently paused.',
+            latencyMs: Math.max(1, Date.now() - permStarted),
+          });
+        } else {
+          canPublishToChannel = true;
+          stages.push({
+            key: 'channel_permissions',
+            status: 'ok',
+            latencyMs: Math.max(1, Date.now() - permStarted),
+          });
+        }
+      }
+    } catch (err) {
+      const elapsed = Math.max(1, Date.now() - permStarted);
+      if (err instanceof TelegramApiError) {
+        canPublishToChannel = false;
+        const code: DiagnosticFailureCode =
+          err.code === 403 ? 'missing_bot_permissions' : 'incorrect_channel_config';
+        stages.push({
+          key: 'channel_permissions',
+          status: 'fail',
+          code,
+          detail: `Telegram ${err.code}: ${err.description}`,
+          latencyMs: elapsed,
+        });
+        technicalDetails.push(`getChat/getChatMember error: HTTP ${err.code} ${err.description}`);
+      } else {
+        // Non-TelegramApiError (e.g., offline test stub without getChat): fall back to stored botCanPost
+        if (!channel.botCanPost) {
+          canPublishToChannel = false;
+          stages.push({
+            key: 'channel_permissions',
+            status: 'fail',
+            code: 'missing_publish_permissions',
+            detail: channel.permissionError ?? 'Bot lacks Post Messages permission.',
+            latencyMs: elapsed,
+          });
+        } else {
+          stages.push({
+            key: 'channel_permissions',
+            status: channel.status === 'paused' ? 'warn' : 'ok',
+            code: channel.status === 'paused' ? 'channel_paused' : undefined,
+            latencyMs: elapsed,
+          });
+        }
+      }
+    }
+
+    // Stage 2: AI Provider & Model Readiness
+    const readiness = await this.ai.inspectChannelAiReadiness(channel.id);
+    if (!readiness.ready) {
+      const code: DiagnosticFailureCode =
+        readiness.reason === 'no_model'
+          ? 'no_ai_model'
+          : readiness.reason === 'circuit_open'
+            ? 'provider_circuit_open'
+            : 'no_ai_provider';
+      stages.push({
+        key: 'ai_connection',
+        status: 'fail',
+        code,
+        detail: readiness.lastError ?? readiness.reason,
+      });
+      technicalDetails.push(
+        `AI readiness: ${readiness.reason ?? 'not_ready'}${readiness.provider ? ` (${readiness.provider.name})` : ''}`,
+      );
+    } else {
+      stages.push({
+        key: 'ai_connection',
+        status: 'ok',
+        detail: `${readiness.provider!.name} · ${readiness.model!.modelId}`,
+      });
+      technicalDetails.push(
+        `AI candidate: ${readiness.provider!.name} [${readiness.provider!.adapter}] / ${readiness.model!.modelId}`,
+      );
+    }
+
+    // Stage 3: Content Source Extraction (NEVER silently swallow errors!)
+    let sourceName = '';
+    let usedSyntheticSample = false;
+    let sampleItem: Pick<
+      ContentItem,
+      'title' | 'bodyText' | 'summary' | 'canonicalUrl' | 'author' | 'tags' | 'media'
+    > | null = null;
+
+    const srcPage = await this.sources.listByChannel(channel.id, 1, 5);
+    const activeSrc = srcPage.items.find((s) => s.isActive) ?? srcPage.items[0];
+    if (activeSrc) {
+      const srcStarted = Date.now();
+      sourceName = activeSrc.name;
+      try {
+        const testRes = await this.sourceService.testSource(actorId, activeSrc.id);
+        if (testRes.samples.length > 0) {
+          const s = testRes.samples[0]!;
+          sampleItem = {
+            title: s.title,
+            bodyText: s.bodyPreview,
+            summary: s.bodyPreview,
+            canonicalUrl: s.url,
+            author: null,
+            tags: [],
+            media: [],
+          };
+          stages.push({
+            key: 'content_extraction',
+            status: 'ok',
+            detail: `${activeSrc.name} (${testRes.foundCount})`,
+            latencyMs: testRes.elapsedMs,
+          });
+          technicalDetails.push(
+            `Source "${activeSrc.name}": HTTP ${testRes.httpStatus}, extracted ${testRes.foundCount} items in ${testRes.elapsedMs}ms`,
+          );
+        } else {
+          stages.push({
+            key: 'content_extraction',
+            status: 'fail',
+            code: 'content_extraction_failed',
+            detail: `${activeSrc.name}: 0 items extracted (HTTP ${testRes.httpStatus})`,
+            latencyMs: testRes.elapsedMs,
+          });
+          technicalDetails.push(
+            `Source "${activeSrc.name}" returned HTTP ${testRes.httpStatus} with 0 parseable items`,
+          );
+        }
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        stages.push({
+          key: 'content_extraction',
+          status: 'fail',
+          code: 'content_extraction_failed',
+          detail: `${activeSrc.name}: ${errMsg.slice(0, 160)}`,
+          latencyMs: Math.max(1, Date.now() - srcStarted),
+        });
+        technicalDetails.push(`Source "${activeSrc.name}" fetch/extract failed: ${errMsg}`);
+      }
+    }
+
+    if (!sampleItem) {
+      const latest = await this.items.getLatestByChannel(channel.id);
+      if (latest) {
+        sampleItem = latest;
+        if (!sourceName) sourceName = `Stored Item #${latest.id}`;
+        if (!activeSrc) {
+          stages.push({
+            key: 'content_extraction',
+            status: 'ok',
+            detail: sourceName,
+          });
+        }
+      } else {
+        usedSyntheticSample = true;
+        sampleItem = buildSyntheticDiagnosticSample(channel);
+        if (!sourceName) {
+          sourceName = channel.language.toLowerCase().startsWith('fa')
+            ? 'نمونه آزمایشی داخلی'
+            : 'Built-in Diagnostic Sample';
+        }
+        if (!activeSrc) {
+          stages.push({
+            key: 'content_extraction',
+            status: 'skipped',
+            detail: sourceName,
+          });
+        }
+      }
+    }
+
+    // Stage 4: Live AI Generation & Telegram Formatting Validation
+    let renderedHtml: string | null = null;
+    let aiProviderName: string | null = readiness.provider?.name ?? null;
+    let aiModelId: string | null = readiness.model?.modelId ?? null;
+    let relevanceScore: number | null = null;
+    let isAd: boolean | null = null;
+    let blockedKeyword: string | null = null;
+    let wouldPublish = false;
+
+    const cfg = channel.contentConfig;
+    if (readiness.ready && sampleItem) {
+      blockedKeyword = findBlockedKeyword(
+        `${sampleItem.title}\n${sampleItem.bodyText}`,
+        cfg.blockedKeywords,
+      );
+      if (blockedKeyword) {
+        stages.push({
+          key: 'ai_generation',
+          status: 'warn',
+          detail: `Blocked keyword matched: "${blockedKeyword}"`,
+        });
+        renderedHtml = assembleTelegramPost({
+          title: sampleItem.title,
+          bodyHtml: sampleItem.bodyText,
+          hashtags: [],
+          sourceUrl: sampleItem.canonicalUrl,
+          language: channel.language,
+          config: cfg,
+          mediaType: null,
+          mediaUrl: null,
+        }).renderedHtml;
+        stages.push({ key: 'formatting', status: 'ok' });
+      } else {
+        const aiStarted = Date.now();
+        try {
+          const prompt = buildProcessingPrompt(channel, sampleItem);
+          const { data, execution } = await this.ai.completeJson(
+            {
+              channelId: channel.id,
+              userId: actorId,
+              operation: 'test',
+              role: 'default',
+              systemPrompt: prompt.systemPrompt,
+              messages: prompt.messages,
+              temperature: 0.4,
+              maxTokens: 1200,
+              enforceQuota: false,
+            },
+            validateProcessedOutput,
+          );
+          aiProviderName = execution.providerName;
+          aiModelId = execution.model;
+          relevanceScore = data.relevanceScore;
+          isAd = data.isAd;
+          stages.push({
+            key: 'ai_generation',
+            status: 'ok',
+            detail: `${execution.providerName} · ${execution.model} (${execution.latencyMs}ms)`,
+            latencyMs: execution.latencyMs,
+          });
+          technicalDetails.push(
+            `AI completion OK: ${execution.providerName}/${execution.model} (${execution.promptTokens}+${execution.completionTokens} tok, ${execution.latencyMs}ms)`,
+          );
+
+          // Formatting validation stage
+          try {
+            const mediaPick = selectPostMedia(sampleItem.media, cfg.mediaMode);
+            const assembled = assembleTelegramPost({
+              title: data.title,
+              bodyHtml: data.body,
+              hashtags: data.hashtags,
+              sourceUrl: sampleItem.canonicalUrl,
+              language: channel.language,
+              config: cfg,
+              mediaType: mediaPick.mediaType,
+              mediaUrl: mediaPick.mediaUrl,
+            });
+            const htmlCheck = validateTelegramHtml(assembled.renderedHtml, 4096);
+            if (!htmlCheck.valid) {
+              stages.push({
+                key: 'formatting',
+                status: 'fail',
+                code: 'formatting_error',
+                detail: htmlCheck.error ?? 'Invalid Telegram HTML output',
+              });
+              technicalDetails.push(`Formatting error: ${htmlCheck.error}`);
+            } else {
+              renderedHtml = assembled.renderedHtml;
+              wouldPublish =
+                !(cfg.adFilterEnabled && data.isAd) && data.relevanceScore >= cfg.minRelevanceScore;
+              stages.push({
+                key: 'formatting',
+                status: 'ok',
+                detail: `${assembled.renderedHtml.length} chars`,
+              });
+            }
+          } catch (fmtErr) {
+            const msg = fmtErr instanceof Error ? fmtErr.message : String(fmtErr);
+            stages.push({
+              key: 'formatting',
+              status: 'fail',
+              code: 'formatting_error',
+              detail: msg.slice(0, 160),
+            });
+            technicalDetails.push(`Formatter exception: ${msg}`);
+          }
+        } catch (err) {
+          const elapsed = Math.max(1, Date.now() - aiStarted);
+          const failureCode = mapAiErrorToDiagnosticCode(err);
+          const rawErr =
+            err instanceof DomainError && typeof err.details?.rawError === 'string'
+              ? err.details.rawError
+              : err instanceof Error
+                ? err.message
+                : String(err);
+          stages.push({
+            key: 'ai_generation',
+            status: 'fail',
+            code: failureCode,
+            detail: rawErr.slice(0, 180),
+            latencyMs: elapsed,
+          });
+          technicalDetails.push(`AI error [${failureCode}]: ${rawErr}`);
+          stages.push({ key: 'formatting', status: 'skipped' });
+        }
+      }
+    } else {
+      stages.push({ key: 'ai_generation', status: 'skipped' });
+      stages.push({ key: 'formatting', status: 'skipped' });
+    }
+
+    // Stage 5: Optional Live Test Post to Telegram Channel
+    let testMessageId: number | null = null;
+    let testPostUrl: string | null = null;
+    if (opts?.sendTestPost) {
+      if (!renderedHtml) {
+        stages.push({
+          key: 'telegram_publish',
+          status: 'skipped',
+          detail: 'Skipped because no formatted test post was generated.',
+        });
+      } else if (!canPublishToChannel) {
+        stages.push({
+          key: 'telegram_publish',
+          status: 'fail',
+          code: 'missing_publish_permissions',
+          detail: 'Cannot send test post: bot lacks publishing permission.',
+        });
+      } else {
+        const pubStarted = Date.now();
+        try {
+          const sent = await this.api.call('sendMessage', {
+            chat_id: channel.telegramChatId,
+            text: renderedHtml,
+            parse_mode: 'HTML',
+          });
+          testMessageId = sent.message_id;
+          const observedUser =
+            sent.chat && typeof sent.chat === 'object' && 'username' in sent.chat
+              ? ((sent.chat as { username?: string }).username ?? liveChannelUsername)
+              : liveChannelUsername;
+          testPostUrl = buildTelegramPostUrl(channel.telegramChatId, sent.message_id, observedUser);
+          stages.push({
+            key: 'telegram_publish',
+            status: 'ok',
+            detail: `Message #${sent.message_id}`,
+            latencyMs: Math.max(1, Date.now() - pubStarted),
+          });
+          technicalDetails.push(`Live test message sent: message_id=${sent.message_id}`);
+        } catch (err) {
+          const elapsed = Math.max(1, Date.now() - pubStarted);
+          if (err instanceof TelegramApiError) {
+            const code: DiagnosticFailureCode =
+              err.code === 403 ? 'missing_publish_permissions' : 'telegram_api_error';
+            stages.push({
+              key: 'telegram_publish',
+              status: 'fail',
+              code,
+              detail: `Telegram ${err.code}: ${err.description}`,
+              latencyMs: elapsed,
+            });
+            technicalDetails.push(`sendMessage error: HTTP ${err.code} ${err.description}`);
+          } else {
+            const msg = err instanceof Error ? err.message : String(err);
+            stages.push({
+              key: 'telegram_publish',
+              status: 'fail',
+              code: 'telegram_api_error',
+              detail: msg.slice(0, 180),
+              latencyMs: elapsed,
+            });
+            technicalDetails.push(`sendMessage transport error: ${msg}`);
+          }
+        }
+      }
+    }
+
+    const ok = stages.every((s) => s.status !== 'fail');
+    const totalLatencyMs = Math.max(1, Date.now() - totalStarted);
+
+    await this.audit.record({
+      actorId,
+      action: opts?.sendTestPost ? 'pipeline.diagnostic_live_sent' : 'pipeline.diagnostic_run',
+      targetType: 'channel',
+      targetId: String(channel.id),
+      details: {
+        ok,
+        failedStages: stages.filter((s) => s.status === 'fail').map((s) => s.code ?? s.key),
+        model: aiModelId,
+        testMessageId,
+      },
+    });
+
+    return {
+      ok,
+      channel,
+      stages,
+      sourceName,
+      usedSyntheticSample,
+      renderedHtml,
+      aiProviderName,
+      aiModelId,
+      relevanceScore,
+      isAd,
+      blockedKeyword,
+      wouldPublish,
+      testMessageId,
+      testPostUrl,
+      totalLatencyMs,
+      technicalDetails,
+    };
+  }
+
+  /** Delete a live diagnostic test post from a channel cleanly. */
+  async deleteDiagnosticTestPost(
+    actorId: number,
+    channelId: number,
+    telegramMessageId: number,
+  ): Promise<boolean> {
+    const channel = await this.assertChannelAccess(actorId, channelId);
+    try {
+      await this.api.call('deleteMessage', {
+        chat_id: channel.telegramChatId,
+        message_id: telegramMessageId,
+      });
+      return true;
+    } catch (err) {
+      this.logger.warn('pipeline.diagnostic_delete_failed', {
+        channelId: channel.id,
+        telegramMessageId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return false;
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Durable Background Scheduler (Processing + Due Publications)
   // ---------------------------------------------------------------------------
@@ -939,6 +1588,17 @@ export class PipelineService {
     );
   }
 
+  private async getBotInfo(): Promise<{ id: number; username: string | null } | null> {
+    if (this.botInfoCache) return this.botInfoCache;
+    try {
+      const me = await this.api.call('getMe');
+      this.botInfoCache = { id: me.id, username: me.username ?? null };
+      return this.botInfoCache;
+    } catch {
+      return null;
+    }
+  }
+
   private async assertChannelAccess(actorId: number, channelId: number): Promise<Channel> {
     const actor = await this.users.getById(actorId);
     if (!actor || actor.isBanned) {
@@ -951,4 +1611,83 @@ export class PipelineService {
     }
     return channel;
   }
+}
+
+function buildFullArticleBody(post: ChannelPost, sourceItem: ContentItem | null): string {
+  const rawExtracted = sourceItem?.bodyText?.trim() ?? '';
+  const postPlainLen = post.bodyHtml.replace(/<[^>]+>/g, '').trim().length;
+  // Prefer the full extracted article when it contains substantially more content than the short post teaser
+  if (rawExtracted.length > postPlainLen + 120) {
+    return `${post.bodyHtml}\n\n${escapeHtml(rawExtracted)}`;
+  }
+  return post.bodyHtml || escapeHtml(rawExtracted) || post.renderedHtml;
+}
+
+function buildSyntheticDiagnosticSample(
+  channel: Channel,
+): Pick<
+  ContentItem,
+  'title' | 'bodyText' | 'summary' | 'canonicalUrl' | 'author' | 'tags' | 'media'
+> {
+  const isFa = channel.language.toLowerCase().startsWith('fa');
+  const topicHint =
+    channel.contentConfig.topics.length > 0 ? channel.contentConfig.topics.join('، ') : '';
+  if (isFa) {
+    return {
+      title: topicHint
+        ? `گزارش آزمایشی درباره ${topicHint}`
+        : 'راه‌اندازی موفق انتشار هوشمند کانال در OpenGenerate',
+      bodyText:
+        `این یک متن نمونه برای بررسی کامل اتصال هوش مصنوعی، قالب‌بندی تلگرام و آماده بودن کانال «${channel.title}» است. ` +
+        `در انتشار واقعی، سیستم جدیدترین مطالب را از منابع شما دریافت، خلاصه‌سازی و با سبک اختصاصی کانال آماده می‌کند.` +
+        (topicHint ? ` موضوعات اصلی کانال: ${topicHint}.` : ''),
+      summary: 'متن آزمایشی بررسی سلامت اتصال هوش مصنوعی و کانال تلگرام.',
+      canonicalUrl: null,
+      author: null,
+      tags: channel.contentConfig.topics.slice(0, 3),
+      media: [],
+    };
+  }
+  return {
+    title: topicHint
+      ? `Diagnostic sample update on ${topicHint}`
+      : 'OpenGenerate Channel & AI Connectivity Verification',
+    bodyText:
+      `This is a diagnostic sample used to verify AI generation, Telegram HTML formatting, and channel readiness for "${channel.title}". ` +
+      `During normal operation, OpenGenerate discovers fresh articles from your sources, processes them with AI, and formats them for your channel.` +
+      (topicHint ? ` Configured topics: ${topicHint}.` : ''),
+    summary: 'Diagnostic sample verifying AI and Telegram channel publishing readiness.',
+    canonicalUrl: null,
+    author: null,
+    tags: channel.contentConfig.topics.slice(0, 3),
+    media: [],
+  };
+}
+
+function mapAiErrorToDiagnosticCode(err: unknown): DiagnosticFailureCode {
+  if (err instanceof DomainError && err.details) {
+    const kind = err.details.aiFailureKind;
+    if (kind === 'invalid_api_key') return 'invalid_api_key';
+    if (kind === 'unsupported_model') return 'unsupported_model';
+    if (kind === 'rate_limited') return 'ai_rate_limited';
+    if (kind === 'invalid_response') return 'invalid_ai_response';
+    if (kind === 'connection_failed') return 'provider_connection_failed';
+    if (kind === 'no_candidates') return 'no_ai_provider';
+  }
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  if (
+    msg.includes('401') ||
+    msg.includes('403') ||
+    msg.includes('auth') ||
+    msg.includes('api key')
+  ) {
+    return 'invalid_api_key';
+  }
+  if (msg.includes('404') || msg.includes('model')) return 'unsupported_model';
+  if (msg.includes('429') || msg.includes('rate limit')) return 'ai_rate_limited';
+  if (msg.includes('json') || msg.includes('invalid')) return 'invalid_ai_response';
+  if (msg.includes('timeout') || msg.includes('network') || msg.includes('fetch')) {
+    return 'provider_connection_failed';
+  }
+  return 'ai_request_failed';
 }

@@ -142,7 +142,8 @@ describe('Phase 6 Bot UI flows: E2E test, Process Discovered, Review Queue, Edit
     // 1. Tap E2E Pipeline Test from Channel Detail -> shows dry-run preview
     await click(`pip:e2e:${channel.id}`);
     const e2eScreen = calls.filter((c) => c.method === 'editMessageText').at(-1);
-    expect(String(e2eScreen?.params?.text)).toContain('End-to-End Pipeline Test');
+    expect(String(e2eScreen?.params?.text)).toContain('Channel &amp; AI Diagnostic');
+    expect(String(e2eScreen?.params?.text)).toContain('Everything is ready!');
     expect(String(e2eScreen?.params?.text)).toContain('Processed UI Headline');
 
     // 2. Tap Process Discovered -> creates pending_review post -> open detail

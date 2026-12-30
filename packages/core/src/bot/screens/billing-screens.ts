@@ -280,6 +280,7 @@ export function renderAdminBillingHome(
   return {
     text: `${tr('admin_billing_title')}\n\n${body}`,
     keyboard: [
+      [inlineButton(tr('btn_admin_free_plan'), 'adm:fp')],
       [
         inlineButton(tr('btn_admin_plans'), 'adm:pl'),
         inlineButton(tr('btn_admin_promos'), 'adm:prl:1'),
@@ -303,9 +304,10 @@ export function renderAdminPlansList(plans: Plan[], locale: Locale, tr: Translat
   const rows: InlineKeyboardButton[][] = [[inlineButton(tr('btn_admin_new_plan'), 'adm:pa')]];
   for (const p of plans) {
     const icon = p.isActive ? '🟢' : '🔴';
+    const durLabel = p.durationDays === 0 ? '∞' : `${p.durationDays}d`;
     rows.push([
       inlineButton(
-        `${icon} ${planDisplayName(p, locale)} (${p.priceStars} ⭐ / ${p.durationDays}d)`,
+        `${icon} ${planDisplayName(p, locale)} (${p.priceStars} ⭐ / ${durLabel})`,
         `adm:pv:${p.id}`,
       ),
     ]);
@@ -319,7 +321,18 @@ export function renderAdminPlanDetail(plan: Plan, locale: Locale, tr: Translator
     plan.priceStars <= 0
       ? tr('plan_price_free')
       : tr('plan_price_stars', { price: plan.priceStars, days: plan.durationDays });
-  const text = tr('plan_detail_body', {
+  const statusLine = tr(
+    'admin_plan_status_line',
+    {
+      status: plan.isActive ? tr('status_on') : tr('status_off'),
+      duration:
+        plan.durationDays === 0
+          ? tr('admin_plan_unlimited_days')
+          : tr('admin_plan_days_val', { days: plan.durationDays }),
+    },
+    ['status'],
+  );
+  const body = tr('plan_detail_body', {
     name: `${planDisplayName(plan, locale)} (${plan.slug})`,
     description: planDescription(plan, locale),
     priceLine,
@@ -330,14 +343,42 @@ export function renderAdminPlanDetail(plan: Plan, locale: Locale, tr: Translator
     privateAi: plan.allowPrivateAi ? tr('yes_badge') : tr('no_badge'),
     qa: plan.allowDiscussionQa ? tr('yes_badge') : tr('no_badge'),
   });
+  const text = `${body}\n${statusLine}`;
+  const durVal = plan.durationDays === 0 ? '∞' : `${plan.durationDays}d`;
   return {
     text,
     keyboard: [
       [
-        inlineButton(tr('btn_admin_edit_plan'), `adm:pe:${plan.id}`),
         inlineButton(
           `${plan.isActive ? '🔴' : '🟢'} ${tr('btn_admin_toggle_plan')}`,
           `adm:pt:${plan.id}`,
+        ),
+      ],
+      [
+        inlineButton(tr('btn_pf_duration', { val: durVal }), `adm:pf:${plan.id}:dur`),
+        inlineButton(tr('btn_pf_channels', { val: plan.maxChannels }), `adm:pf:${plan.id}:ch`),
+      ],
+      [
+        inlineButton(
+          tr('btn_pf_sources', { val: plan.maxSourcesPerChannel }),
+          `adm:pf:${plan.id}:src`,
+        ),
+        inlineButton(tr('btn_pf_posts', { val: plan.dailyPosts }), `adm:pf:${plan.id}:pub`),
+      ],
+      [
+        inlineButton(tr('btn_pf_ai', { val: plan.dailyAiRequests }), `adm:pf:${plan.id}:ai`),
+        inlineButton(tr('btn_pf_price', { val: plan.priceStars }), `adm:pf:${plan.id}:prc`),
+      ],
+      [
+        inlineButton(
+          tr('btn_pf_private_ai', {
+            state: plan.allowPrivateAi ? tr('yes_badge') : tr('no_badge'),
+          }),
+          `adm:pft:${plan.id}:pai`,
+        ),
+        inlineButton(
+          tr('btn_pf_qa', { state: plan.allowDiscussionQa ? tr('yes_badge') : tr('no_badge') }),
+          `adm:pft:${plan.id}:qa`,
         ),
       ],
       [inlineButton(tr('btn_back'), 'adm:pl')],

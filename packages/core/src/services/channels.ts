@@ -504,10 +504,11 @@ export class ChannelService {
     }
     if (patch.qaEnabled === true) {
       const ent = await this.plans.getUserEntitlements(channel.ownerUserId);
-      if (!ent.plan.allowDiscussionQa) {
+      if (!ent.hasActivePlan || !ent.plan.allowDiscussionQa) {
         throw new DomainError(
           'FORBIDDEN',
           'Discussion group AI Q&A requires a plan with Discussion Q&A enabled.',
+          { limitKind: 'discussion_qa', planName: ent.plan.nameEn },
         );
       }
       if (!channel.linkedChatId) {
@@ -830,10 +831,19 @@ export class ChannelService {
       this.plans.getUserEntitlements(userId),
       this.channels.countNonArchivedByOwner(userId),
     ]);
-    if (currentCount >= ent.plan.maxChannels) {
+    if (!ent.hasActivePlan || currentCount >= ent.plan.maxChannels) {
       throw new DomainError(
         'LIMIT_EXCEEDED',
-        `Your plan (${ent.plan.nameEn}) allows up to ${ent.plan.maxChannels} channel(s). Upgrade your plan or archive an existing channel first.`,
+        ent.hasActivePlan
+          ? `Your plan (${ent.plan.nameEn}) allows up to ${ent.plan.maxChannels} channel(s). Upgrade your plan or archive an existing channel first.`
+          : 'You do not have an active subscription plan. Send /subscribe to view available plans.',
+        {
+          limitKind: 'channels',
+          used: currentCount,
+          limit: ent.hasActivePlan ? ent.plan.maxChannels : 0,
+          planName: ent.plan.nameEn,
+          hasActivePlan: ent.hasActivePlan,
+        },
       );
     }
   }

@@ -27,6 +27,7 @@ export interface ChannelContentConfig {
   qaSystemPrompt: string | null;
   preferredModelId: string | null;
   preferPrivateAi: boolean;
+  continueReadingEnabled: boolean;
 }
 
 export const DEFAULT_CONTENT_CONFIG: ChannelContentConfig = {
@@ -49,6 +50,7 @@ export const DEFAULT_CONTENT_CONFIG: ChannelContentConfig = {
   qaSystemPrompt: null,
   preferredModelId: null,
   preferPrivateAi: true,
+  continueReadingEnabled: true,
 };
 
 export function normalizeContentConfig(raw: unknown): ChannelContentConfig {
@@ -127,6 +129,10 @@ export function normalizeContentConfig(raw: unknown): ChannelContentConfig {
       typeof obj.preferPrivateAi === 'boolean'
         ? obj.preferPrivateAi
         : DEFAULT_CONTENT_CONFIG.preferPrivateAi,
+    continueReadingEnabled:
+      typeof obj.continueReadingEnabled === 'boolean'
+        ? obj.continueReadingEnabled
+        : DEFAULT_CONTENT_CONFIG.continueReadingEnabled,
   };
 }
 
@@ -388,6 +394,15 @@ export class ChannelRepository {
       params,
     );
     return res.rows[0] ? toChannel(res.rows[0] as unknown as ChannelRow) : null;
+  }
+
+  /** Non-disruptive live username refresh when Telegram reports a renamed channel handle. */
+  async updateUsername(id: number, username: string | null): Promise<void> {
+    await this.db.run('UPDATE channels SET username = ?, updated_at = ? WHERE id = ?', [
+      username,
+      this.clock.now(),
+      id,
+    ]);
   }
 
   async updateConfig(

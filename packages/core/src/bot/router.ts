@@ -16,6 +16,7 @@ import {
 import type { JobQueue } from '../jobs/queue.js';
 import type { Clock, KvStore, Logger } from '../ports.js';
 import type { AiService } from '../services/ai.js';
+import { type ArticleLinkService, paginateArticleHtml } from '../services/articles.js';
 import type { BillingService } from '../services/billing.js';
 import type { BroadcastService } from '../services/broadcasts.js';
 import type { ChannelService } from '../services/channels.js';
@@ -65,15 +66,18 @@ import {
 import { planDisplayName, renderPaySupport } from './screens/billing-screens.js';
 import {
   renderAccount,
+  renderArticlePage,
   renderHelp,
   renderHome,
   renderMandatoryGate,
   renderNotice,
   renderOnboarding,
+  renderPlanLimitNotice,
   renderPrompt,
   renderSettings,
   renderUserSupportList,
   renderUserTicketDetail,
+  renderWelcomeCreatePanel,
 } from './screens/user-screens.js';
 import { SourceBotHandlers } from './source-handlers.js';
 
@@ -101,6 +105,7 @@ export interface BotContext {
   ai: AiService;
   pipeline: PipelineService;
   qa: QaService;
+  articles: ArticleLinkService;
   broadcasts: BroadcastService;
   ops: OpsService;
 }
@@ -161,6 +166,8 @@ export class BotRouter {
     this.pipelineHandlers = new PipelineBotHandlers({
       dialogs: this.dialogs,
       pipeline: ctx.pipeline,
+      api: ctx.api,
+      kv: ctx.kv,
     });
     this.qaHandlers = new QaBotHandlers({
       dialogs: this.dialogs,
@@ -236,15 +243,19 @@ export class BotRouter {
     const text = (message.text ?? '').trim();
     const command = parseCommand(text);
 
-    // Capture referral deep-link `/start ref_<CODE>` before onboarding so new users are attributed.
+    // Scenario A: Direct article deep-link (`/start art_<token>`) — deliver immediately without forcing onboarding.
     if (command === 'start') {
       const startParam = text.split(/\s+/)[1];
+      if (startParam?.startsWith('art_')) {
+        await this.handleArticleDeepLink(user, message.chat.id, startParam.slice(4), locale, tr);
+        return;
+      }
       if (startParam) {
         await this.ctx.referrals.attributeFromStartParam(user.id, startParam);
       }
     }
 
-    // Language onboarding comes first so locale-specific mandatory channels can apply accurately.
+    // Language onboarding comes first for normal panel interaction so locale-specific mandatory channels apply.
     if (user.locale === null) {
       await this.dialogs.clear(user.id);
       await this.panel.render(user, message.chat.id, renderOnboarding(tr), { mode: 'fresh' });
@@ -265,7 +276,9 @@ export class BotRouter {
       const existing = await this.dialogs.get(user.id);
       await this.dialogs.clear(user.id);
       const isAdminDialog = existing?.kind.startsWith('admin_') && user.role === 'super_admin';
-      const view = isAdminDialog ? await this.buildAdminDashboard(tr) : renderHome(user, tr);
+      const view = isAdminDialog
+        ? await this.buildAdminDashboard(tr)
+        : await this.renderEntryScreen(user, tr);
       await this.panel.render(user, message.chat.id, view, { mode: 'fresh' });
       return;
     }
@@ -275,13 +288,35 @@ export class BotRouter {
       switch (command) {
         case 'start':
         case 'menu':
-          await this.panel.render(user, message.chat.id, renderHome(user, tr), { mode: 'fresh' });
+          await this.panel.render(user, message.chat.id, await this.renderEntryScreen(user, tr), {
+            mode: 'fresh',
+          });
           return;
+        case 'create': {
+          const view = await this.handleCreatePanelCommand(user, tr);
+          await this.panel.render(user, message.chat.id, view, { mode: 'fresh' });
+          return;
+        }
         case 'channels': {
           const view = await this.channelHandlers.renderMyChannels(user.id, 1, tr);
           await this.panel.render(user, message.chat.id, view, { mode: 'fresh' });
           return;
         }
+        case 'subscribe': {
+          const view = await this.billingHandlers.renderHub(user, locale, tr);
+          await this.panel.render(user, message.chat.id, view, { mode: 'fresh' });
+          return;
+        }
+        case 'profile':
+          await this.panel.render(user, message.chat.id, renderAccount(user, locale, tr), {
+            mode: 'fresh',
+          });
+          return;
+        case 'lang':
+          await this.panel.render(user, message.chat.id, renderSettings(locale, tr), {
+            mode: 'fresh',
+          });
+          return;
         case 'help':
           await this.panel.render(user, message.chat.id, renderHelp(tr), { mode: 'fresh' });
           return;
@@ -297,12 +332,16 @@ export class BotRouter {
         }
         case 'admin': {
           const view =
-            user.role === 'super_admin' ? await this.buildAdminDashboard(tr) : renderHome(user, tr);
+            user.role === 'super_admin'
+              ? await this.buildAdminDashboard(tr)
+              : await this.renderEntryScreen(user, tr);
           await this.panel.render(user, message.chat.id, view, { mode: 'fresh' });
           return;
         }
         default:
-          await this.panel.render(user, message.chat.id, renderHome(user, tr), { mode: 'fresh' });
+          await this.panel.render(user, message.chat.id, await this.renderEntryScreen(user, tr), {
+            mode: 'fresh',
+          });
           return;
       }
     }
@@ -321,7 +360,9 @@ export class BotRouter {
     }
 
     // Avoid flooding on stray messages: refresh existing panel in place.
-    await this.panel.render(user, message.chat.id, renderHome(user, tr), { mode: 'edit' });
+    await this.panel.render(user, message.chat.id, await this.renderEntryScreen(user, tr), {
+      mode: 'edit',
+    });
   }
 
   async handleCallbackQuery(query: CallbackQuery): Promise<void> {
@@ -347,6 +388,12 @@ export class BotRouter {
     const parts = data.split(':');
     const route = parts[0] ?? '';
 
+    // Scenario A article pagination is always accessible without forcing panel onboarding.
+    if (route === 'art' && parts[1] === 'p') {
+      await this.handleArticlePageCallback(query, user, chatId, messageId, parts, locale, tr);
+      return;
+    }
+
     // Onboarding & language switching are always allowed.
     if (route === 'lang' && isSupportedLocale(parts[1])) {
       await this.dialogs.clear(user.id);
@@ -365,7 +412,7 @@ export class BotRouter {
 
       const mship = await this.ctx.mandatoryChannels.checkMembership(updatedUser, locale);
       const nextView = mship.ok
-        ? renderHome(updatedUser, tr)
+        ? await this.renderEntryScreen(updatedUser, tr)
         : renderMandatoryGate(tr, mship.missing);
       await this.panel.render(updatedUser, chatId, nextView, {
         mode: 'edit',
@@ -397,7 +444,7 @@ export class BotRouter {
         return;
       }
       await this.answerCallback(query.id, tr('mship_verified'));
-      await this.panel.render(user, chatId, renderHome(user, tr), {
+      await this.panel.render(user, chatId, await this.renderEntryScreen(user, tr), {
         mode: 'edit',
         callbackMessageId: messageId,
       });
@@ -430,7 +477,9 @@ export class BotRouter {
           parts[1] === 'pr')) ||
       (route === 'src' && (parts[1] === 'ak' || parts[1] === 'c' || parts[1] === 'k')) ||
       (route === 'ai' &&
-        (parts[1] === 'ap' ||
+        (parts[1] === 'a' ||
+          parts[1] === 'ap' ||
+          parts[1] === 'rn' ||
           parts[1] === 'bu' ||
           parts[1] === 'ak' ||
           parts[1] === 'bs' ||
@@ -446,6 +495,7 @@ export class BotRouter {
           parts[1] === 'xe' ||
           parts[1] === 'pa' ||
           parts[1] === 'pe' ||
+          parts[1] === 'pf' ||
           parts[1] === 'pra' ||
           parts[1] === 'rcx' ||
           parts[1] === 'bca'));
@@ -459,12 +509,26 @@ export class BotRouter {
 
     try {
       switch (route) {
+        case 'onb': {
+          if (parts[1] === 'create') {
+            const init = await this.ctx.plans.initializeUserPanel(user.id);
+            toast = init.freePlanAssigned
+              ? tr('panel_created_free_toast')
+              : init.initializedNow && !init.hasActivePlan
+                ? tr('panel_created_no_free_note')
+                : tr('panel_created_toast');
+            view = await this.channelHandlers.renderMyChannels(user.id, 1, tr);
+          } else {
+            view = await this.renderEntryScreen(user, tr);
+          }
+          break;
+        }
         case 'cancel':
           toast = tr('dialog_cancelled');
-          view = renderHome(user, tr);
+          view = await this.renderEntryScreen(user, tr);
           break;
         case 'home':
-          view = renderHome(user, tr);
+          view = await this.renderEntryScreen(user, tr);
           break;
         case 'account':
           view = renderAccount(user, locale, tr);
@@ -541,7 +605,7 @@ export class BotRouter {
           if (user.role !== 'super_admin') {
             toast = tr('admin_denied');
             alert = true;
-            view = renderHome(user, tr);
+            view = await this.renderEntryScreen(user, tr);
             break;
           }
           const res = await this.handleAdminCallback(user, parts, locale, tr);
@@ -552,12 +616,23 @@ export class BotRouter {
         }
         default:
           toast = tr('unknown_action');
-          view = renderHome(user, tr);
+          view = await this.renderEntryScreen(user, tr);
       }
     } catch (err) {
       if (err instanceof DomainError) {
-        toast = err.message;
-        alert = true;
+        if (isPlanLimitError(err)) {
+          const reason = formatPlanLimitReason(err, tr);
+          const backCb =
+            route === 'ch' || route === 'src' || route === 'ai' || route === 'qa'
+              ? 'ch:l:1'
+              : 'home';
+          view = renderPlanLimitNotice(reason, tr, backCb);
+          toast = undefined;
+          alert = false;
+        } else {
+          toast = err.message;
+          alert = true;
+        }
       } else {
         this.ctx.logger.error('callback.error', {
           userId: user.id,
@@ -724,26 +799,35 @@ export class BotRouter {
       }
       case 'ubs': {
         const uid = parsePositiveInt(parts[2], 0);
-        const updated = await this.ctx.userMgmt.banUser(user.id, uid, null);
+        const [updated, balance] = await Promise.all([
+          this.ctx.userMgmt.banUser(user.id, uid, null),
+          this.ctx.wallet.getBalance(uid),
+        ]);
         return {
-          view: renderAdminUserDetail(updated, tr),
+          view: renderAdminUserDetail(updated, tr, balance),
           toast: tr('admin_user_banned_toast'),
         };
       }
       case 'uu': {
         const uid = parsePositiveInt(parts[2], 0);
-        const updated = await this.ctx.userMgmt.unbanUser(user.id, uid);
+        const [updated, balance] = await Promise.all([
+          this.ctx.userMgmt.unbanUser(user.id, uid),
+          this.ctx.wallet.getBalance(uid),
+        ]);
         return {
-          view: renderAdminUserDetail(updated, tr),
+          view: renderAdminUserDetail(updated, tr, balance),
           toast: tr('admin_user_unbanned_toast'),
         };
       }
       case 'ur': {
         const uid = parsePositiveInt(parts[2], 0);
         const role = decodeRoleCode(parts[3]);
-        const updated = await this.ctx.userMgmt.setUserRole(user.id, uid, role);
+        const [updated, balance] = await Promise.all([
+          this.ctx.userMgmt.setUserRole(user.id, uid, role),
+          this.ctx.wallet.getBalance(uid),
+        ]);
         return {
-          view: renderAdminUserDetail(updated, tr),
+          view: renderAdminUserDetail(updated, tr, balance),
           toast: tr('admin_user_role_toast'),
         };
       }
@@ -1013,9 +1097,12 @@ export class BotRouter {
         }
 
         case 'admin_ban_reason': {
-          const updated = await this.ctx.userMgmt.banUser(user.id, dialog.targetUserId, text);
+          const [updated, balance] = await Promise.all([
+            this.ctx.userMgmt.banUser(user.id, dialog.targetUserId, text),
+            this.ctx.wallet.getBalance(dialog.targetUserId),
+          ]);
           await this.dialogs.clear(user.id);
-          await this.panel.render(user, chatId, renderAdminUserDetail(updated, tr), {
+          await this.panel.render(user, chatId, renderAdminUserDetail(updated, tr, balance), {
             mode: 'fresh',
           });
           return;
@@ -1082,6 +1169,22 @@ export class BotRouter {
     } catch (err) {
       if (err instanceof DomainError) {
         const cancelTarget = dialog.kind.startsWith('admin_') ? 'adm:home' : 'home';
+        if (isPlanLimitError(err)) {
+          await this.dialogs.clear(user.id);
+          const backCb =
+            dialog.kind.startsWith('channel_') ||
+            dialog.kind.startsWith('source_') ||
+            dialog.kind.startsWith('ai_')
+              ? 'ch:l:1'
+              : 'home';
+          await this.panel.render(
+            user,
+            chatId,
+            renderPlanLimitNotice(formatPlanLimitReason(err, tr), tr, backCb),
+            { mode: 'fresh' },
+          );
+          return;
+        }
         if (err.code !== 'VALIDATION') {
           await this.dialogs.clear(user.id);
           await this.panel.render(user, chatId, renderNotice(`⚠️ ${escapeHtml(err.message)}`, tr), {
@@ -1099,6 +1202,190 @@ export class BotRouter {
       }
       throw err;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Scenario A (Deep-Link Article Reader) & Scenario B (Panel Entry / Creation)
+  // ---------------------------------------------------------------------------
+
+  private async renderEntryScreen(user: User, tr: Translator): Promise<ScreenView> {
+    const initialized = await this.ctx.plans.isUserPanelInitialized(user);
+    return initialized ? renderHome(user, tr) : renderWelcomeCreatePanel(user, tr);
+  }
+
+  private async handleCreatePanelCommand(user: User, tr: Translator): Promise<ScreenView> {
+    const init = await this.ctx.plans.initializeUserPanel(user.id);
+    const channelsView = await this.channelHandlers.renderMyChannels(user.id, 1, tr);
+    if (!init.initializedNow) {
+      return channelsView;
+    }
+    const banner = init.freePlanAssigned
+      ? tr('panel_created_free_toast')
+      : init.hasActivePlan
+        ? tr('panel_created_toast')
+        : tr('panel_created_no_free_note');
+    return {
+      ...channelsView,
+      text: `${banner}\n\n${channelsView.text}`,
+    };
+  }
+
+  private async handleArticleDeepLink(
+    user: User,
+    chatId: number,
+    rawToken: string,
+    locale: Locale,
+    tr: Translator,
+  ): Promise<void> {
+    const res = await this.ctx.articles.resolveArticleForReader(rawToken, user.id, {
+      countView: true,
+    });
+    if (res.status !== 'ok') {
+      const errText =
+        res.status === 'expired'
+          ? tr('article_expired')
+          : res.status === 'unavailable'
+            ? tr('article_unavailable')
+            : res.status === 'private_denied'
+              ? tr('article_private_denied')
+              : tr('article_invalid');
+      await this.ctx.api.call('sendMessage', {
+        chat_id: chatId,
+        text: errText,
+        parse_mode: 'HTML',
+      });
+      return;
+    }
+
+    const privateNote = res.isPrivateChannel ? tr('article_private_note') : null;
+    const paginated = paginateArticleHtml(
+      res.article.title,
+      res.article.fullBodyHtml,
+      res.article.sourceUrl,
+      locale,
+      { privateChannelNote: privateNote },
+    );
+
+    // Best-effort media delivery if the article has an image/video URL (never blocks article text)
+    if (
+      res.article.mediaUrl &&
+      (res.article.mediaType === 'photo' || res.article.mediaType === 'video')
+    ) {
+      try {
+        if (res.article.mediaType === 'photo') {
+          await this.ctx.api.call('sendPhoto', {
+            chat_id: chatId,
+            photo: res.article.mediaUrl,
+            caption: escapeHtml(res.article.title.slice(0, 900)),
+            parse_mode: 'HTML',
+          });
+        } else {
+          await this.ctx.api.call('sendVideo', {
+            chat_id: chatId,
+            video: res.article.mediaUrl,
+            caption: escapeHtml(res.article.title.slice(0, 900)),
+            parse_mode: 'HTML',
+          });
+        }
+      } catch (err) {
+        this.ctx.logger.debug('article.media_send_skipped', {
+          token: res.article.token,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    const view = renderArticlePage({
+      token: res.article.token,
+      pageText: paginated.pages[0]!,
+      page: 1,
+      totalPages: paginated.totalPages,
+      returnUrl: res.returnUrl,
+      tr,
+    });
+
+    await this.ctx.api.call('sendMessage', {
+      chat_id: chatId,
+      text: view.text,
+      parse_mode: 'HTML',
+      link_preview_options: view.disableWebPagePreview ? { is_disabled: true } : undefined,
+      reply_markup:
+        view.keyboard && view.keyboard.length > 0 ? { inline_keyboard: view.keyboard } : undefined,
+    });
+  }
+
+  private async handleArticlePageCallback(
+    query: CallbackQuery,
+    user: User,
+    chatId: number,
+    messageId: number | undefined,
+    parts: string[],
+    locale: Locale,
+    tr: Translator,
+  ): Promise<void> {
+    const rawToken = parts[2] ?? '';
+    const requestedPage = parsePositiveInt(parts[3], 1);
+    const res = await this.ctx.articles.resolveArticleForReader(rawToken, user.id, {
+      countView: false,
+    });
+    if (res.status !== 'ok') {
+      const errText =
+        res.status === 'expired'
+          ? tr('article_expired')
+          : res.status === 'unavailable'
+            ? tr('article_unavailable')
+            : res.status === 'private_denied'
+              ? tr('article_private_denied')
+              : tr('article_invalid');
+      await this.answerCallback(query.id, errText, true);
+      return;
+    }
+
+    const privateNote = res.isPrivateChannel ? tr('article_private_note') : null;
+    const paginated = paginateArticleHtml(
+      res.article.title,
+      res.article.fullBodyHtml,
+      res.article.sourceUrl,
+      locale,
+      { privateChannelNote: privateNote },
+    );
+    const safePage = Math.max(1, Math.min(paginated.totalPages, requestedPage));
+    const view = renderArticlePage({
+      token: res.article.token,
+      pageText: paginated.pages[safePage - 1]!,
+      page: safePage,
+      totalPages: paginated.totalPages,
+      returnUrl: res.returnUrl,
+      tr,
+    });
+
+    await this.answerCallback(query.id);
+    const replyMarkup =
+      view.keyboard && view.keyboard.length > 0 ? { inline_keyboard: view.keyboard } : undefined;
+    if (messageId) {
+      try {
+        await this.ctx.api.call('editMessageText', {
+          chat_id: chatId,
+          message_id: messageId,
+          text: view.text,
+          parse_mode: 'HTML',
+          link_preview_options: view.disableWebPagePreview ? { is_disabled: true } : undefined,
+          reply_markup: replyMarkup,
+        });
+        return;
+      } catch (err) {
+        this.ctx.logger.debug('article.edit_page_fallback', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    await this.ctx.api.call('sendMessage', {
+      chat_id: chatId,
+      text: view.text,
+      parse_mode: 'HTML',
+      link_preview_options: view.disableWebPagePreview ? { is_disabled: true } : undefined,
+      reply_markup: replyMarkup,
+    });
   }
 
   private async notifyTicketOwner(
@@ -1179,6 +1466,34 @@ export class BotRouter {
         error: err instanceof Error ? err.message : String(err),
       });
     }
+  }
+}
+
+function isPlanLimitError(err: DomainError): boolean {
+  return err.code === 'LIMIT_EXCEEDED' || Boolean(err.details?.limitKind);
+}
+
+function formatPlanLimitReason(err: DomainError, tr: Translator): string {
+  const kind = typeof err.details?.limitKind === 'string' ? err.details.limitKind : null;
+  const limit = Number(err.details?.limit ?? 0);
+  const used = Number(err.details?.used ?? 0);
+  switch (kind) {
+    case 'channels':
+      return tr('plan_limit_channels', { limit });
+    case 'sources':
+      return tr('plan_limit_sources', { limit });
+    case 'ai_requests':
+      return tr('plan_limit_ai', { used, limit });
+    case 'posts':
+      return tr('plan_limit_posts', { used, limit });
+    case 'private_ai':
+      return tr('plan_limit_private_ai');
+    case 'discussion_qa':
+      return tr('plan_limit_qa');
+    case 'no_active_plan':
+      return tr('plan_limit_no_active');
+    default:
+      return err.message;
   }
 }
 

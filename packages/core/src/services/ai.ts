@@ -9,11 +9,14 @@ import {
   type AiAdapterKind,
   type AiChatMessage,
   type AiCompletionResult,
+  type AiErrorCategory,
   type AiModelRole,
   type AiOperationKind,
   AiProviderError,
   type AiProviderScope,
   defaultBaseUrlForAdapter,
+  deriveProviderNameFromUrl,
+  detectAdapterFromBaseUrl,
   extractJsonFromAiOutput,
   type RemoteModelInfo,
 } from '../ai/types.js';
@@ -54,8 +57,10 @@ type CompactCatalogTuple = [
 export interface CreateAiProviderInput {
   scope: AiProviderScope;
   channelId?: number | null;
-  name: string;
-  adapter: AiAdapterKind;
+  /** Optional: auto-derived cleanly from Base URL hostname when omitted. */
+  name?: string | null;
+  /** Optional: auto-detected from Base URL (`anthropic`, `gemini`, or default `openai_compat`). */
+  adapter?: AiAdapterKind | null;
   baseUrl?: string | null;
   /** Optional for keyless local gateways; encrypted via SecretBox when provided. */
   apiKey?: string | null;
@@ -65,6 +70,36 @@ export interface CreateAiProviderInput {
   maxRetries?: number;
   /** Completely optional: models can be discovered & enabled afterwards via Browse/Search Models. */
   initialModelId?: string | null;
+}
+
+export type ProviderConnectionFailureCode =
+  | 'connection_failed'
+  | 'invalid_api_key'
+  | 'invalid_endpoint'
+  | 'unsupported_model'
+  | 'rate_limited'
+  | 'invalid_response'
+  | 'no_model_selected'
+  | 'request_failed';
+
+export interface AiProviderConnectionTestResult {
+  ok: boolean;
+  provider: AiProvider;
+  modelsDiscovered: number;
+  defaultModel: AiModel | null;
+  completionTested: boolean;
+  latencyMs: number;
+  replyPreview?: string;
+  failureCode?: ProviderConnectionFailureCode;
+  error?: string;
+}
+
+export interface ChannelAiReadiness {
+  ready: boolean;
+  reason?: 'no_provider' | 'no_model' | 'circuit_open';
+  provider?: AiProvider;
+  model?: AiModel;
+  lastError?: string | null;
 }
 
 export interface AiModelTestResult {
@@ -210,16 +245,21 @@ export class AiService {
       }
     }
 
-    if (!VALID_ADAPTERS.has(input.adapter)) {
+    const rawBaseInput = input.baseUrl?.trim() || '';
+    const adapter: AiAdapterKind =
+      input.adapter ?? (rawBaseInput ? detectAdapterFromBaseUrl(rawBaseInput) : 'openai_compat');
+    if (!VALID_ADAPTERS.has(adapter)) {
       throw new DomainError('VALIDATION', 'Adapter must be openai_compat, anthropic, or gemini.');
     }
-    const name = input.name.trim().slice(0, 80);
+
+    const rawBase = rawBaseInput || defaultBaseUrlForAdapter(adapter);
+    const baseUrl = normalizeAiBaseUrl(adapter, rawBase, this.allowPrivateUrls);
+
+    const derivedName = input.name?.trim() || deriveProviderNameFromUrl(baseUrl);
+    const name = derivedName.slice(0, 80);
     if (name.length < 2) {
       throw new DomainError('VALIDATION', 'Provider name must be at least 2 characters.');
     }
-
-    const rawBase = input.baseUrl?.trim() || defaultBaseUrlForAdapter(input.adapter);
-    const baseUrl = normalizeAiBaseUrl(input.adapter, rawBase, this.allowPrivateUrls);
 
     const priority = input.priority ?? 100;
     if (!Number.isInteger(priority) || priority < 1 || priority > 9999) {
@@ -248,7 +288,7 @@ export class AiService {
       scope: input.scope,
       channelId,
       name,
-      adapter: input.adapter,
+      adapter,
       baseUrl,
       apiKeyEnc,
       extraHeadersEnc,
@@ -293,6 +333,19 @@ export class AiService {
     return this.providers.listPublic(page, pageSize);
   }
 
+  /** Helper returning the primary default model ID (if any) for each listed provider. */
+  async getDefaultModelsMap(providers: readonly AiProvider[]): Promise<Record<number, string>> {
+    const out: Record<number, string> = {};
+    await Promise.all(
+      providers.map(async (p) => {
+        const models = await this.models.listAllActiveByProvider(p.id);
+        const primary = pickPrimaryDefaultModel(models);
+        if (primary) out[p.id] = primary.modelId;
+      }),
+    );
+    return out;
+  }
+
   async listChannelProviders(
     actorId: number,
     channelId: number,
@@ -300,20 +353,24 @@ export class AiService {
     pageSize = 6,
   ): Promise<{ channel: Channel; allowPrivateAi: boolean; page: PageResult<AiProvider> }> {
     const channel = await this.assertChannelReadAccess(actorId, channelId);
-    const [ent, list] = await Promise.all([
+    const [actor, ent, list] = await Promise.all([
+      this.users.getById(actorId),
       this.plans.getUserEntitlements(channel.ownerUserId),
       this.providers.listByChannel(channel.id, page, pageSize),
     ]);
-    return { channel, allowPrivateAi: ent.plan.allowPrivateAi, page: list };
+    const allowPrivateAi =
+      actor?.role === 'super_admin' || (ent.hasActivePlan && ent.plan.allowPrivateAi);
+    return { channel, allowPrivateAi, page: list };
   }
 
   async getProviderForActor(
     actorId: number,
     providerId: number,
-  ): Promise<{ provider: AiProvider; modelCount: number }> {
+  ): Promise<{ provider: AiProvider; modelCount: number; defaultModel: AiModel | null }> {
     const provider = await this.assertProviderAccess(actorId, providerId);
+    const activeModels = await this.models.listAllActiveByProvider(provider.id);
     const modelCount = await this.models.countByProvider(provider.id);
-    return { provider, modelCount };
+    return { provider, modelCount, defaultModel: pickPrimaryDefaultModel(activeModels) };
   }
 
   async updateProvider(
@@ -321,6 +378,7 @@ export class AiService {
     providerId: number,
     patch: Partial<{
       name: string;
+      adapter: AiAdapterKind;
       baseUrl: string;
       apiKey: string | null;
       extraHeaders: Record<string, string> | null;
@@ -332,9 +390,14 @@ export class AiService {
   ): Promise<AiProvider> {
     const cur = await this.assertProviderAccess(actorId, providerId);
 
+    const nextAdapter = patch.adapter ?? cur.adapter;
+    if (!VALID_ADAPTERS.has(nextAdapter)) {
+      throw new DomainError('VALIDATION', 'Adapter must be openai_compat, anthropic, or gemini.');
+    }
+
     let baseUrl: string | undefined;
     if (patch.baseUrl !== undefined) {
-      baseUrl = normalizeAiBaseUrl(cur.adapter, patch.baseUrl, this.allowPrivateUrls);
+      baseUrl = normalizeAiBaseUrl(nextAdapter, patch.baseUrl, this.allowPrivateUrls);
     }
 
     let apiKeyEnc: string | null | undefined;
@@ -358,8 +421,18 @@ export class AiService {
       throw new DomainError('VALIDATION', 'Priority must be between 1 and 9999.');
     }
 
+    let nextName: string | undefined;
+    if (patch.name !== undefined) {
+      const trimmedName = patch.name.trim().slice(0, 80);
+      if (trimmedName.length < 2) {
+        throw new DomainError('VALIDATION', 'Provider name must be at least 2 characters.');
+      }
+      nextName = trimmedName;
+    }
+
     const updated = (await this.providers.update(cur.id, {
-      name: patch.name?.trim().slice(0, 80),
+      name: nextName,
+      adapter: patch.adapter,
       baseUrl,
       apiKeyEnc,
       extraHeadersEnc,
@@ -369,8 +442,9 @@ export class AiService {
       maxRetries: patch.maxRetries,
     }))!;
 
-    // Invalidate cached remote model catalog if endpoint or credentials changed
+    // Invalidate cached remote model catalog if endpoint, adapter, or credentials changed
     if (
+      patch.adapter !== undefined ||
       patch.baseUrl !== undefined ||
       patch.apiKey !== undefined ||
       patch.extraHeaders !== undefined
@@ -384,6 +458,8 @@ export class AiService {
       targetType: 'ai_provider',
       targetId: String(cur.id),
       details: {
+        name: updated.name,
+        adapter: updated.adapter,
         baseUrl: updated.baseUrl,
         priority: updated.priority,
         isActive: updated.isActive,
@@ -624,6 +700,32 @@ export class AiService {
     return (await this.models.update(modelRowId, patch))!;
   }
 
+  async setDefaultModel(
+    actorId: number,
+    modelRowId: number,
+  ): Promise<{ model: AiModel; provider: AiProvider }> {
+    const { model, provider } = await this.getModelForActor(actorId, modelRowId);
+    const siblings = await this.models.listAllActiveByProvider(provider.id);
+    for (const s of siblings) {
+      if (s.id !== model.id && s.role === 'default' && s.priority <= 10) {
+        await this.models.update(s.id, { priority: 100 });
+      }
+    }
+    const updated = (await this.models.update(model.id, {
+      role: 'default',
+      priority: 10,
+      isActive: true,
+    }))!;
+    await this.audit.record({
+      actorId,
+      action: 'ai.model_set_default',
+      targetType: 'ai_provider',
+      targetId: String(provider.id),
+      details: { modelId: updated.modelId },
+    });
+    return { model: updated, provider };
+  }
+
   async deleteModel(actorId: number, modelRowId: number): Promise<AiProvider> {
     const { model, provider } = await this.getModelForActor(actorId, modelRowId);
     await this.models.delete(model.id);
@@ -638,8 +740,225 @@ export class AiService {
   }
 
   // ---------------------------------------------------------------------------
-  // Live Model Testing
+  // Live Provider Connectivity & Model Testing
   // ---------------------------------------------------------------------------
+
+  /**
+   * Independent end-to-end provider connectivity check:
+   * 1. Probes remote `/models` endpoint (validating URL, TLS/network, API key, and model discovery).
+   * 2. If a default/active model is selected, also executes a tiny completion to verify billing/model support.
+   * Classifies failures cleanly so the UI never displays generic error messages.
+   */
+  async testProviderConnection(
+    actorId: number,
+    providerId: number,
+  ): Promise<AiProviderConnectionTestResult> {
+    const provider = await this.assertProviderAccess(actorId, providerId);
+    const withSecrets = (await this.providers.getByIdWithSecrets(provider.id))!;
+    const callCtx = await this.buildAdapterContext(withSecrets);
+    const activeModels = await this.models.listAllActiveByProvider(provider.id);
+    const defaultModel = pickPrimaryDefaultModel(activeModels);
+
+    const started = Date.now();
+    let modelsDiscovered = 0;
+    let modelsProbeError: AiProviderError | null = null;
+
+    try {
+      const remote = await listAdapterModels(this.httpFetch, {
+        ...callCtx,
+        timeoutMs: Math.min(provider.timeoutMs, 15_000),
+      });
+      modelsDiscovered = remote.length;
+      if (remote.length > 0) {
+        await this.kv.set(catalogCacheKey(provider.id), packCatalog(remote), CATALOG_CACHE_TTL_SEC);
+      }
+    } catch (err) {
+      modelsProbeError =
+        err instanceof AiProviderError
+          ? err
+          : new AiProviderError('network', err instanceof Error ? err.message : String(err));
+    }
+
+    // Immediate auth/network/timeout/rate-limit failure on `/models` when no model can recover it
+    if (
+      modelsProbeError &&
+      (modelsProbeError.category === 'auth' ||
+        modelsProbeError.category === 'network' ||
+        modelsProbeError.category === 'timeout' ||
+        modelsProbeError.category === 'rate_limit' ||
+        !defaultModel)
+    ) {
+      const elapsed = Math.max(1, Date.now() - started);
+      const policy = circuitPolicyForError(modelsProbeError);
+      const updated =
+        (await this.providers.recordFailure(
+          provider.id,
+          modelsProbeError.message,
+          policy.threshold,
+          policy.cooldownSec,
+        )) ?? provider;
+      return {
+        ok: false,
+        provider: updated,
+        modelsDiscovered: 0,
+        defaultModel,
+        completionTested: false,
+        latencyMs: elapsed,
+        failureCode: classifyAiFailureCode(modelsProbeError, 'models'),
+        error: modelsProbeError.message,
+      };
+    }
+
+    // If connected cleanly to `/models` but no model is selected yet, report connectivity OK + next action!
+    if (!defaultModel) {
+      const elapsed = Math.max(1, Date.now() - started);
+      await this.providers.recordSuccess(provider.id, elapsed);
+      const fresh = (await this.providers.getById(provider.id)) ?? provider;
+      return {
+        ok: true,
+        provider: fresh,
+        modelsDiscovered,
+        defaultModel: null,
+        completionTested: false,
+        latencyMs: elapsed,
+        failureCode: 'no_model_selected',
+      };
+    }
+
+    // Verify live completion on the provider's default model
+    const compStarted = Date.now();
+    try {
+      const res = await runAdapterCompletion(this.httpFetch, callCtx, {
+        model: defaultModel.modelId,
+        messages: [{ role: 'user', content: 'Reply with OK.' }],
+        temperature: 0,
+        maxTokens: 16,
+        timeoutMs: Math.min(provider.timeoutMs, 20_000),
+      });
+      const costMicros = computeCostMicros(
+        res.promptTokens,
+        res.completionTokens,
+        defaultModel.inputCentsPer1m,
+        defaultModel.outputCentsPer1m,
+      );
+      await Promise.all([
+        this.providers.recordSuccess(provider.id, res.latencyMs),
+        this.models.recordOutcome(defaultModel.id, null),
+        this.usage.record({
+          providerId: provider.id,
+          modelId: defaultModel.modelId,
+          channelId: provider.channelId,
+          userId: actorId,
+          operation: 'test',
+          status: 'ok',
+          promptTokens: res.promptTokens,
+          completionTokens: res.completionTokens,
+          estimatedCostMicros: costMicros,
+          latencyMs: res.latencyMs,
+        }),
+      ]);
+      const fresh = (await this.providers.getById(provider.id)) ?? provider;
+      return {
+        ok: true,
+        provider: fresh,
+        modelsDiscovered,
+        defaultModel,
+        completionTested: true,
+        latencyMs: res.latencyMs,
+        replyPreview: res.text.slice(0, 120),
+      };
+    } catch (err) {
+      const aiErr =
+        err instanceof AiProviderError
+          ? err
+          : new AiProviderError('network', err instanceof Error ? err.message : String(err));
+      const elapsed = Math.max(1, Date.now() - compStarted);
+      const policy = circuitPolicyForError(aiErr);
+      await Promise.all([
+        this.providers.recordFailure(
+          provider.id,
+          aiErr.message,
+          policy.threshold,
+          policy.cooldownSec,
+        ),
+        this.models.recordOutcome(defaultModel.id, aiErr.message),
+        this.usage.record({
+          providerId: provider.id,
+          modelId: defaultModel.modelId,
+          channelId: provider.channelId,
+          userId: actorId,
+          operation: 'test',
+          status: aiErr.category === 'timeout' ? 'timeout' : 'error',
+          latencyMs: elapsed,
+          errorMessage: aiErr.message,
+        }),
+      ]);
+      const fresh = (await this.providers.getById(provider.id)) ?? provider;
+      return {
+        ok: false,
+        provider: fresh,
+        modelsDiscovered,
+        defaultModel,
+        completionTested: true,
+        latencyMs: elapsed,
+        failureCode: classifyAiFailureCode(aiErr, 'completion'),
+        error: aiErr.message,
+      };
+    }
+  }
+
+  /** Inspect whether a channel has a reachable provider & enabled model without charging quota. */
+  async inspectChannelAiReadiness(channelId: number): Promise<ChannelAiReadiness> {
+    const channel = await this.channels.getById(channelId);
+    if (!channel) return { ready: false, reason: 'no_provider' };
+
+    const ent = await this.plans.getUserEntitlements(channel.ownerUserId);
+    const allowPrivate = ent.hasActivePlan && ent.plan.allowPrivateAi;
+    const now = this.clock.now();
+
+    const activeProviders: AiProviderWithSecrets[] = [];
+    if (allowPrivate && channel.contentConfig.preferPrivateAi !== false) {
+      activeProviders.push(...(await this.providers.listActiveWithSecrets('channel', channel.id)));
+    }
+    activeProviders.push(...(await this.providers.listActiveWithSecrets('public', null)));
+
+    if (activeProviders.length === 0) {
+      return { ready: false, reason: 'no_provider' };
+    }
+
+    const healthyProviders = activeProviders.filter(
+      (p) => p.circuitOpenUntil === null || p.circuitOpenUntil <= now,
+    );
+    if (healthyProviders.length === 0) {
+      const first = activeProviders[0]!;
+      return {
+        ready: false,
+        reason: 'circuit_open',
+        provider: first,
+        lastError: first.lastError,
+      };
+    }
+
+    const candidates = await this.resolveCandidates({
+      channel,
+      allowPrivate,
+      role: 'default',
+      preferredModelId: channel.contentConfig.preferredModelId,
+    });
+    if (candidates.length === 0) {
+      return {
+        ready: false,
+        reason: 'no_model',
+        provider: healthyProviders[0],
+      };
+    }
+
+    return {
+      ready: true,
+      provider: candidates[0]!.provider,
+      model: candidates[0]!.model,
+    };
+  }
 
   async testModel(actorId: number, modelRowId: number): Promise<AiModelTestResult> {
     const { model, provider } = await this.getModelForActor(actorId, modelRowId);
@@ -745,13 +1064,14 @@ export class AiService {
       channel = await this.channels.getById(opts.channelId);
       if (channel) {
         const ent = await this.plans.getUserEntitlements(channel.ownerUserId);
-        allowPrivate = ent.plan.allowPrivateAi;
+        allowPrivate = ent.hasActivePlan && ent.plan.allowPrivateAi;
         if (opts.enforceQuota) {
           const q = await this.plans.consumeDailyQuota(channel.ownerUserId, 'ai_requests', 1);
           if (!q.allowed) {
             throw new DomainError(
               'LIMIT_EXCEEDED',
               `Daily AI request quota reached (${q.used}/${q.limit}). Upgrade your plan or wait until tomorrow UTC.`,
+              { limitKind: 'ai_requests', used: q.used, limit: q.limit },
             );
           }
         }
@@ -769,11 +1089,14 @@ export class AiService {
       throw new DomainError(
         'CONFLICT',
         'No healthy AI providers/models are currently available. Configure a provider and enable at least one model.',
+        { aiFailureKind: 'no_candidates' },
       );
     }
 
     let attemptsUsed = 0;
     let lastError: AiProviderError | null = null;
+    let lastProviderName: string | null = null;
+    let lastModelId: string | null = null;
 
     for (const cand of candidates) {
       const callCtx = await this.buildAdapterContext(cand.provider);
@@ -781,6 +1104,8 @@ export class AiService {
 
       for (let attempt = 1; attempt <= maxTries; attempt++) {
         attemptsUsed++;
+        lastProviderName = cand.provider.name;
+        lastModelId = cand.model.modelId;
         const started = Date.now();
         try {
           const res = await runAdapterCompletion(this.httpFetch, callCtx, {
@@ -883,6 +1208,16 @@ export class AiService {
     throw new DomainError(
       'CONFLICT',
       `All AI providers failed (${attemptsUsed} attempt(s)): ${lastError?.message ?? 'unknown error'}`,
+      {
+        aiFailureKind: lastError
+          ? classifyAiFailureCode(lastError, 'completion')
+          : 'request_failed',
+        aiCategory: lastError?.category ?? 'network',
+        httpStatus: lastError?.httpStatus ?? null,
+        providerName: lastProviderName,
+        modelId: lastModelId,
+        rawError: lastError?.message ?? 'unknown error',
+      },
     );
   }
 
@@ -925,9 +1260,20 @@ export class AiService {
           },
         ],
       });
-      const parsed2 = extractJsonFromAiOutput<unknown>(repaired.text);
-      const validated2 = validate ? validate(parsed2) : (parsed2 as T);
-      return { data: validated2, execution: repaired };
+      try {
+        const parsed2 = extractJsonFromAiOutput<unknown>(repaired.text);
+        const validated2 = validate ? validate(parsed2) : (parsed2 as T);
+        return { data: validated2, execution: repaired };
+      } catch (err2) {
+        const msg2 = err2 instanceof Error ? err2.message : String(err2);
+        throw new DomainError('CONFLICT', `AI returned an invalid structured response: ${msg2}`, {
+          aiFailureKind: 'invalid_response',
+          aiCategory: 'invalid_output' as AiErrorCategory,
+          providerName: repaired.providerName,
+          modelId: repaired.model,
+          rawError: msg2,
+        });
+      }
     }
   }
 
@@ -1083,10 +1429,11 @@ export class AiService {
     const actor = await this.users.getById(actorId);
     if (actor?.role === 'super_admin') return channel;
     const ent = await this.plans.getUserEntitlements(channel.ownerUserId);
-    if (!ent.plan.allowPrivateAi) {
+    if (!ent.hasActivePlan || !ent.plan.allowPrivateAi) {
       throw new DomainError(
-        'FORBIDDEN',
-        `Private AI providers (BYOK) require a plan with Private AI enabled (current plan: ${ent.plan.nameEn}).`,
+        'LIMIT_EXCEEDED',
+        `Private AI providers require a plan with Private AI enabled (current plan: ${ent.plan.nameEn}).`,
+        { limitKind: 'private_ai', planName: ent.plan.nameEn },
       );
     }
     return channel;
@@ -1118,5 +1465,44 @@ export class AiService {
       );
     }
     return this.secretBox.decrypt(envelope, providerAad(scope, channelId));
+  }
+}
+
+export function pickPrimaryDefaultModel(models: readonly AiModel[]): AiModel | null {
+  if (models.length === 0) return null;
+  const sorted = [...models].sort((a, b) => {
+    const aDef = a.role === 'default' ? 0 : 1;
+    const bDef = b.role === 'default' ? 0 : 1;
+    if (aDef !== bDef) return aDef - bDef;
+    return a.priority - b.priority || a.id - b.id;
+  });
+  return sorted[0] ?? null;
+}
+
+export function classifyAiFailureCode(
+  err: AiProviderError,
+  phase: 'models' | 'completion',
+): ProviderConnectionFailureCode {
+  switch (err.category) {
+    case 'auth':
+      return 'invalid_api_key';
+    case 'rate_limit':
+      return 'rate_limited';
+    case 'timeout':
+    case 'network':
+      return 'connection_failed';
+    case 'invalid_output':
+      return 'invalid_response';
+    case 'not_found':
+      return phase === 'completion' ? 'unsupported_model' : 'invalid_endpoint';
+    case 'bad_request': {
+      const lower = err.message.toLowerCase();
+      if (lower.includes('model') || lower.includes('not found') || lower.includes('unsupported')) {
+        return 'unsupported_model';
+      }
+      return 'request_failed';
+    }
+    default:
+      return 'request_failed';
   }
 }

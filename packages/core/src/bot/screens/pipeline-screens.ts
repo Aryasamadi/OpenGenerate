@@ -1,11 +1,16 @@
 import type { InlineKeyboardButton } from '@grammyjs/types';
 import type { Translator } from '../../i18n/index.js';
-import type { EndToEndTestResult } from '../../services/pipeline.js';
+import type {
+  ChannelDiagnosticResult,
+  DiagnosticFailureCode,
+  DiagnosticStageKey,
+  EndToEndTestResult,
+} from '../../services/pipeline.js';
 import type { Channel } from '../../storage/phase3-repositories.js';
 import type { ChannelPost, PostListFilter, PostStatus } from '../../storage/phase6-repositories.js';
 import type { PageResult } from '../../storage/repositories.js';
 import { escapeHtml } from '../../telegram/html.js';
-import { inlineButton, paginationRow, type ScreenView } from '../panel.js';
+import { inlineButton, paginationRow, type ScreenView, urlButton } from '../panel.js';
 
 export function decodePostFilter(code: string | undefined): PostListFilter {
   switch (code) {
@@ -231,4 +236,136 @@ export function renderEndToEndTestResult(res: EndToEndTestResult, tr: Translator
       [inlineButton(tr('btn_back'), `ch:v:${res.channel.id}`)],
     ],
   };
+}
+
+function diagStageLabel(key: DiagnosticStageKey, tr: Translator): string {
+  switch (key) {
+    case 'channel_permissions':
+      return tr('diag_stage_perms');
+    case 'ai_connection':
+      return tr('diag_stage_ai_conn');
+    case 'content_extraction':
+      return tr('diag_stage_extract');
+    case 'ai_generation':
+      return tr('diag_stage_ai_gen');
+    case 'formatting':
+      return tr('diag_stage_format');
+    case 'telegram_publish':
+      return tr('diag_stage_publish');
+  }
+}
+
+function diagFailureReason(code: DiagnosticFailureCode, tr: Translator): string {
+  switch (code) {
+    case 'incorrect_channel_config':
+      return tr('diag_err_incorrect_channel_config');
+    case 'missing_bot_permissions':
+      return tr('diag_err_missing_bot_permissions');
+    case 'missing_publish_permissions':
+      return tr('diag_err_missing_publish_permissions');
+    case 'channel_paused':
+      return tr('diag_err_channel_paused');
+    case 'no_ai_provider':
+      return tr('diag_err_no_ai_provider');
+    case 'no_ai_model':
+      return tr('diag_err_no_ai_model');
+    case 'provider_circuit_open':
+      return tr('diag_err_provider_circuit_open');
+    case 'provider_connection_failed':
+      return tr('diag_err_provider_connection_failed');
+    case 'invalid_api_key':
+      return tr('diag_err_invalid_api_key');
+    case 'unsupported_model':
+      return tr('diag_err_unsupported_model');
+    case 'ai_rate_limited':
+      return tr('diag_err_ai_rate_limited');
+    case 'invalid_ai_response':
+      return tr('diag_err_invalid_ai_response');
+    case 'ai_request_failed':
+      return tr('diag_err_ai_request_failed');
+    case 'content_extraction_failed':
+      return tr('diag_err_content_extraction_failed');
+    case 'formatting_error':
+      return tr('diag_err_formatting_error');
+    case 'telegram_api_error':
+      return tr('diag_err_telegram_api_error');
+  }
+}
+
+export function renderChannelDiagnostic(
+  res: ChannelDiagnosticResult,
+  tr: Translator,
+  opts?: { showTech?: boolean; banner?: string },
+): ScreenView {
+  const showTech = opts?.showTech === true;
+  const lines: string[] = [];
+
+  if (opts?.banner) {
+    lines.push(opts.banner, '');
+  }
+
+  lines.push(tr('diag_title', { title: res.channel.title }), '');
+  lines.push(res.ok ? tr('diag_verdict_ok') : tr('diag_verdict_fail'), '');
+
+  for (const st of res.stages) {
+    const icon =
+      st.status === 'ok' ? '✅' : st.status === 'warn' ? '⚠️' : st.status === 'fail' ? '❌' : '⏭️';
+    const lat = st.latencyMs !== undefined && st.latencyMs > 0 ? ` (${st.latencyMs}ms)` : '';
+    const extraModel =
+      st.key === 'ai_connection' && st.status === 'ok' && res.aiModelId
+        ? ` · <code>${escapeHtml(res.aiModelId)}</code>`
+        : '';
+    lines.push(`${icon} <b>${diagStageLabel(st.key, tr)}</b>${extraModel}${lat}`);
+    if (st.code) {
+      lines.push(`   ↳ ${diagFailureReason(st.code, tr)}`);
+    } else if (st.key === 'content_extraction' && res.usedSyntheticSample && st.status === 'ok') {
+      lines.push(`   ↳ <i>${tr('diag_sample_synthetic_note')}</i>`);
+    }
+  }
+
+  let body = lines.join('\n');
+
+  if (showTech && res.technicalDetails.length > 0) {
+    const techLines = res.technicalDetails.map((d) => `• <code>${escapeHtml(d)}</code>`).join('\n');
+    body += `${tr('diag_tech_hdr')}${techLines}`;
+  }
+
+  if (res.renderedHtml) {
+    const previewBudget = Math.max(300, 3500 - body.length);
+    const preview =
+      res.renderedHtml.length <= previewBudget
+        ? res.renderedHtml
+        : `${escapeHtml(res.renderedHtml.replace(/<[^>]+>/g, '').slice(0, previewBudget - 1))}…`;
+    body += `${tr('pip_detail_preview_hdr')}${preview}`;
+  }
+
+  const rows: InlineKeyboardButton[][] = [];
+  if (res.testMessageId !== null) {
+    const liveRow: InlineKeyboardButton[] = [];
+    if (res.testPostUrl) {
+      liveRow.push(urlButton(tr('btn_diag_open_post'), res.testPostUrl));
+    }
+    liveRow.push(
+      inlineButton(tr('btn_diag_delete_post'), `pip:e2ed:${res.channel.id}:${res.testMessageId}`),
+    );
+    rows.push(liveRow);
+  } else if (res.ok && res.renderedHtml) {
+    rows.push([inlineButton(tr('btn_diag_send_live'), `pip:e2es:${res.channel.id}`)]);
+  }
+
+  if (res.technicalDetails.length > 0) {
+    rows.push([
+      inlineButton(
+        showTech ? tr('btn_diag_hide_tech') : tr('btn_diag_show_tech'),
+        `pip:e2et:${res.channel.id}:${showTech ? '0' : '1'}`,
+      ),
+    ]);
+  }
+
+  rows.push([
+    inlineButton(tr('btn_ch_full_test'), `pip:e2e:${res.channel.id}`),
+    inlineButton(tr('btn_back'), `ch:v:${res.channel.id}`),
+  ]);
+
+  return { text: body, keyboard: rows, disableWebPagePreview: true };
 }

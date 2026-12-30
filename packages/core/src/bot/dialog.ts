@@ -24,6 +24,12 @@ export type DialogState =
   | { kind: 'source_edit_config'; sourceId: number }
   | { kind: 'source_edit_creds'; sourceId: number }
   | {
+      kind: 'ai_direct_baseurl';
+      scope: AiProviderScope;
+      channelId: number | null;
+      adapter?: AiAdapterKind;
+    }
+  | {
       kind: 'ai_add_baseurl';
       scope: AiProviderScope;
       channelId: number | null;
@@ -37,6 +43,7 @@ export type DialogState =
       name: string;
       baseUrl: string;
     }
+  | { kind: 'ai_edit_name'; providerId: number }
   | { kind: 'ai_edit_baseurl'; providerId: number }
   | { kind: 'ai_edit_key'; providerId: number }
   | { kind: 'ai_model_search'; providerId: number }
@@ -51,6 +58,17 @@ export type DialogState =
   | { kind: 'admin_mship_input'; localeScope: LocaleScope }
   | { kind: 'admin_plan_create' }
   | { kind: 'admin_plan_edit'; planId: number }
+  | {
+      kind: 'admin_plan_field';
+      planId: number;
+      field:
+        | 'durationDays'
+        | 'maxChannels'
+        | 'maxSourcesPerChannel'
+        | 'dailyPosts'
+        | 'dailyAiRequests'
+        | 'priceStars';
+    }
   | { kind: 'admin_promo_create' }
   | { kind: 'admin_receipt_reject'; receiptId: number }
   | { kind: 'admin_broadcast_body'; audience: BroadcastAudience }

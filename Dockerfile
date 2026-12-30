@@ -10,9 +10,10 @@ COPY packages/node/package.json packages/node/
 COPY packages/tgcloud/package.json packages/tgcloud/
 RUN pnpm install --frozen-lockfile
 
-COPY packages/ packages/
+COPY packages/core/src packages/core/src
+COPY packages/node/src packages/node/src
 RUN pnpm --filter @opengenerate/node build
-RUN CI=true pnpm prune --prod
+RUN CI=true pnpm install --prod --frozen-lockfile
 
 FROM node:22-slim AS runtime
 WORKDIR /app

@@ -11,18 +11,18 @@ export const fa: MessageCatalog = {
 
   home_title: '✈️ <b>OpenGenerate</b>',
   home_greeting: 'سلام، {name}.',
-  home_subtitle: 'کانال‌ها، منابع محتوا، پردازش هوش مصنوعی و زمان‌بندی انتشار را یک‌جا مدیریت کنید.',
+  home_subtitle: 'کانال‌های تلگرام، منابع محتوا و انتشار خودکار را به‌سادگی از یک جا مدیریت کنید.',
   home_role_admin: '🛡️ نقش: <b>مدیر ارشد</b>',
-  home_role_channel_admin: '📢 نقش: <b>مدیر کانال</b>',
+  home_role_channel_admin: '📢 پنل شما: <b>آماده استفاده</b>',
   home_role_user: '👤 حساب کاربری: <b>عادی</b>',
 
   btn_channels: '📢 کانال‌های من',
-  btn_subscription: '⭐ اشتراک و کیف پول',
+  btn_subscription: '⭐ اشتراک و پلن‌ها',
   btn_support: '💬 پشتیبانی',
-  btn_account: '👤 حساب کاربری',
-  btn_settings: '⚙️ زبان و تنظیمات',
+  btn_account: '👤 پروفایل من',
+  btn_settings: '🌐 زبان',
   btn_help: '❓ راهنما',
-  btn_admin: '🛡️ مدیریت کل',
+  btn_admin: '🛡️ پنل مدیریت کل',
   btn_back_home: '⬅️ منوی اصلی',
   btn_back: '⬅️ بازگشت',
   btn_cancel: '❌ انصراف',
@@ -31,29 +31,28 @@ export const fa: MessageCatalog = {
   btn_prev: '◀️ قبلی',
   btn_next: 'بعدی ▶️',
 
-  account_title: '👤 <b>حساب کاربری</b>',
+  account_title: '👤 <b>پروفایل کاربری</b>',
   account_body: 'شناسه: <code>{id}</code>\nنقش: <b>{role}</b>\nزبان: <b>{locale}</b>',
   role_user: 'کاربر عادی',
   role_channel_admin: 'مدیر کانال',
   role_super_admin: 'مدیر ارشد',
 
-  settings_title: '⚙️ <b>تنظیمات</b>',
-  settings_body: 'زبان فعلی: <b>{locale}</b>\n\nزبان مورد نظر را انتخاب کنید:',
+  settings_title: '🌐 <b>زبان رابط کاربری</b>',
+  settings_body: 'زبان فعلی: <b>{locale}</b>\n\nزبان مورد نظر خود را انتخاب کنید:',
 
   help_title: '❓ <b>راهنما و دستورات</b>',
   help_body:
-    '<b>دستورات</b>\n' +
-    '• /start — باز کردن منوی اصلی\n' +
-    '• /menu — بروزرسانی پنل\n' +
-    '• /support — درخواست‌های پشتیبانی\n' +
-    '• /cancel — لغو عملیات فعلی\n' +
-    '• /help — نمایش این راهنما\n\n' +
-    'جابه‌جایی بین منوها با ویرایش همین پیام انجام می‌شود تا گفت‌وگو شلوغ نشود.',
-
-  coming_soon_channels:
-    '📢 <b>کانال‌های من</b>\n\nثبت کانال، بررسی دسترسی‌ها، افزودن منابع محتوا و مدیریت انتشار در فاز ۳ فعال می‌شود.',
-  coming_soon_subscription:
-    '⭐ <b>اشتراک و کیف پول</b>\n\nپلن‌های اشتراک، پرداخت با Telegram Stars، کد تخفیف، دعوت دوستان و کیف پول در فاز ۲ فعال می‌شود.',
+    '<b>دستورات سریع</b>\n' +
+    '• /start — منوی اصلی\n' +
+    '• /create — ساخت یا باز کردن پنل کانال‌ها\n' +
+    '• /channels — کانال‌های من\n' +
+    '• /subscribe — مشاهده پلن‌ها، سهمیه، کیف پول و دعوت دوستان\n' +
+    '• /profile — اطلاعات حساب کاربری\n' +
+    '• /lang — تغییر زبان ربات\n' +
+    '• /support — ارتباط با پشتیبانی\n' +
+    '• /paysupport — پشتیبانی مالی و پرداخت‌ها\n' +
+    '• /cancel — لغو عملیات جاری\n' +
+    '• /help — نمایش این راهنما',
 
   mship_gate_title: '🔔 <b>عضویت اجباری در کانال</b>',
   mship_gate_body:
@@ -838,4 +837,179 @@ export const fa: MessageCatalog = {
   validation_error: '⚠️ {error}\n\nلطفاً دوباره ارسال کنید یا انصراف را بزنید.',
   unknown_action: 'این دکمه دیگر معتبر نیست. بازگشت به منوی اصلی.',
   internal_error: 'خطایی رخ داد. لطفاً لحظاتی دیگر دوباره تلاش کنید.',
+
+  // خوش‌آمدگویی و ساخت پنل
+  welcome_panel_title: '👋 <b>به OpenGenerate خوش آمدید</b>',
+  welcome_panel_body:
+    'سلام، {name}!\n\nبا OpenGenerate محتوای کانال‌های تلگرام خود را به‌صورت هوشمند و خودکار تولید و منتشر کنید. همین حالا پنل خود را بسازید:',
+  btn_create_panel: '🚀 ساخت پنل',
+  panel_created_toast: '✅ پنل شما آماده است!',
+  panel_created_free_toast: '✅ پنل شما ساخته شد و پلن رایگان فعال گردید!',
+  panel_created_no_free_note:
+    '✅ پنل شما ساخته شد. برای شروع استفاده، از دستور /subscribe پلن دلخواه خود را فعال کنید.',
+  home_commands_hint: 'دستورات سریع: /subscribe · /profile · /lang · /support · /help',
+
+  // پیام محدودیت پلن (فقط هنگام رسیدن به سقف)
+  plan_limit_reached_title: '⭐ <b>رسیدن به سقف پلن فعلی</b>',
+  plan_limit_reached_body:
+    'شما به سقف ظرفیت پلن فعلی خود رسیده‌اید.\n\n{reason}\n\nبرای دسترسی به ظرفیت و امکانات بیشتر، اشتراک خود را ارتقا دهید. برای مشاهده پلن‌های موجود دستور /subscribe را ارسال کنید.',
+  btn_view_plans: '⭐ مشاهده پلن‌ها',
+  plan_limit_channels: 'پلن فعلی شما حداکثر امکان ثبت {limit} کانال را دارد.',
+  plan_limit_sources: 'پلن فعلی شما حداکثر امکان ثبت {limit} منبع برای هر کانال را دارد.',
+  plan_limit_ai: 'سهمیه روزانه درخواست هوش مصنوعی شما تکمیل شده است ({used}/{limit}).',
+  plan_limit_posts: 'سهمیه روزانه انتشار پست شما تکمیل شده است ({used}/{limit}).',
+  plan_limit_private_ai: 'اتصال سرویس هوش مصنوعی اختصاصی در پلن فعلی شما فعال نیست.',
+  plan_limit_qa: 'پاسخ‌گویی هوشمند در گروه بحث در پلن فعلی شما فعال نیست.',
+  plan_limit_no_active: 'در حال حاضر اشتراک فعالی ندارید.',
+
+  // مطالعه کامل مقاله از طریق دیپ‌لینک
+  btn_article_back_channel: '↩️ بازگشت به کانال',
+  article_page_indicator: 'صفحه {page} از {total}',
+  article_private_note: 'این دکمه فقط برای اعضای همین کانال خصوصی باز می‌شود.',
+  article_unknown_note: 'اگر عضو این کانال هستید، این دکمه دقیقاً همان پست را باز می‌کند.',
+  article_invalid: '⚠️ این لینک مطلب معتبر نیست.',
+  article_expired: '⏳ مهلت این لینک مطلب به پایان رسیده است.',
+  article_unavailable: '📭 این مطلب دیگر در دسترس نیست یا حذف شده است.',
+  article_private_denied:
+    '🔒 این مطلب مربوط به یک کانال خصوصی است. برای مطالعه کامل، ابتدا عضو کانال شوید.',
+
+  // منوی ساده کانال و بخش تنظیمات
+  btn_ch_settings_hub: '⚙️ تنظیمات کانال',
+  btn_ch_ownership_hub: '🔑 انتقال یا بازیابی کانال',
+  ch_ownership_title: '🔑 <b>انتقال و بازیابی مالکیت کانال</b>',
+  ch_ownership_body:
+    'اگر توکن انتقال مالکیت دارید آن را ثبت کنید، یا در صورت مالکیت اصلی کانال در تلگرام، آن را بازیابی نمایید.',
+  ch_settings_hub_title: '⚙️ <b>تنظیمات کانال — {title}</b>',
+  ch_settings_hub_body: 'بخش مورد نظر برای تنظیم این کانال را انتخاب کنید:',
+  btn_ch_continue_reading: '📖 دکمه ادامه مطلب: {state}',
+  ch_archive_confirm_title: '⚠️ <b>حذف / بایگانی کانال؟</b>',
+  ch_archive_confirm_body:
+    'آیا مطمئن هستید که می‌خواهید کانال <b>{title}</b> را بایگانی کنید؟ انتشار خودکار این کانال متوقف خواهد شد.',
+  btn_ch_archive_confirm: '🗑️ بله، بایگانی شود',
+  ch_private_label: 'خصوصی',
+  ch_off_label: 'خاموش',
+  ticket_sender_admin: '🛡️ <b>پشتیبانی</b>',
+  ticket_sender_user: '👤 <b>شما</b>',
+  admin_wallet_line: '• موجودی کیف پول: <code>{balance} ⭐</code>',
+  btn_ch_full_test: '🧪 تست کامل کانال',
+
+  // ثبت و مدیریت ساده سرویس هوش مصنوعی
+  ai_direct_baseurl_prompt:
+    '🤖 <b>اتصال سرویس هوش مصنوعی (مرحله ۱ از ۲)</b>\n\nآدرس <b>Base URL</b> سرویس خود را ارسال کنید (مثلاً:\n<code>https://api.openai.com/v1</code> یا <code>https://openrouter.ai/api/v1</code>).\n\n<i>نام سرویس و نوع پروتکل به‌صورت خودکار تشخیص داده می‌شود. برای نام دلخواه می‌توانید به شکل <code>نام | آدرس</code> ارسال کنید.</i>',
+  btn_ai_other_protocol: '⚙️ انتخاب دستی پروتکل (Anthropic / Gemini)',
+  ai_direct_apikey_prompt:
+    '🔑 <b>اتصال سرویس هوش مصنوعی (مرحله ۲ از ۲)</b>\nسرویس: <b>{name}</b>\nآدرس: <code>{baseUrl}</code>\n\nحالا <b>کلید API</b> خود را ارسال کنید.\n<i>پیام شما بلافاصله از چت حذف شده و به‌صورت رمزنگاری‌شده ذخیره می‌شود. اگر سرویس بدون کلید است کلمه <code>none</code> را بفرستید.</i>',
+  btn_ai_test_conn: '🧪 تست اتصال',
+  btn_ai_select_default: '🎯 انتخاب مدل پیش‌فرض',
+  btn_ai_edit_menu: '✏️ ویرایش',
+  btn_ai_advanced_menu: '⚙️ تنظیمات پیشرفته',
+  btn_ai_rename: '✏️ تغییر نام',
+  btn_ai_change_protocol: '🔌 پروتکل: {adapter}',
+  btn_ai_set_default_model: '⭐ انتخاب به‌عنوان مدل پیش‌فرض',
+  ai_default_model_set: '✅ مدل پیش‌فرض روی {model} تنظیم شد.',
+  ai_edit_menu_title: '✏️ <b>ویرایش سرویس — {name}</b>',
+  ai_edit_menu_body: 'آدرس: <code>{baseUrl}</code>\nکلید API: {apiKey}',
+  ai_rename_prompt: '✏️ نام جدید برای سرویس <b>{name}</b> را ارسال کنید:',
+  ai_renamed_ok: '✅ نام سرویس بروزرسانی شد.',
+  ai_advanced_title: '⚙️ <b>تنظیمات پیشرفته — {name}</b>',
+  ai_advanced_body:
+    '• پروتکل API: <code>{adapter}</code>\n• اولویت: <code>{priority}</code>\n• مدل‌های فعال: <code>{modelCount}</code>',
+  ai_simple_detail_body:
+    '🤖 <b>{name}</b>\n\n• وضعیت: {status}\n• مدل پیش‌فرض: <code>{defaultModel}</code>\n• آدرس پایه: <code>{baseUrl}</code>\n• کلید API: {apiKey}\n• زمان پاسخ: <code>{latency}</code>',
+  ai_no_model_yet: 'هنوز انتخاب نشده',
+  ai_conn_ok_full:
+    '✅ <b>اتصال با موفقیت برقرار شد!</b> ({latencyMs}ms)\nمدل <code>{model}</code> به‌درستی پاسخ داد.',
+  ai_conn_ok_pick_model:
+    '✅ <b>اتصال برقرار شد!</b> ({latencyMs}ms · {count} مدل دریافت شد)\nحالا یک مدل پیش‌فرض را از فهرست زیر انتخاب کنید.',
+  ai_conn_fail_key:
+    '❌ <b>کلید API نامعتبر است</b>\nسرویس‌دهنده کلید شما را رد کرد (خطای 401/403). کلید API را اصلاح کرده و دوباره تست کنید.',
+  ai_conn_fail_network:
+    '❌ <b>خطا در برقراری اتصال</b>\nدسترسی به آدرس سرویس امکان‌پذیر نبود. صحت Base URL را بررسی کنید.',
+  ai_conn_fail_endpoint:
+    '❌ <b>آدرس یا مسیر نامعتبر (404)</b>\nآدرس پایه یا نوع پروتکل با این سرویس مطابقت ندارد.',
+  ai_conn_fail_model:
+    '❌ <b>مدل پشتیبانی نمی‌شود</b>\nمدل انتخاب‌شده (<code>{model}</code>) در این سرویس در دسترس نیست. مدل دیگری انتخاب کنید.',
+  ai_conn_fail_rate:
+    '⚠️ <b>محدودیت نرخ یا اتمام اعتبار (429)</b>\nسرویس‌دهنده به دلیل محدودیت درخواست یا کمبود اعتبار پاسخ نداد.',
+  ai_conn_fail_response:
+    '⚠️ <b>پاسخ نامعتبر از هوش مصنوعی</b>\nسرویس پاسخ خالی یا با قالب غیرمنتظره برگرداند.',
+  ai_conn_fail_generic: '❌ <b>خطا در درخواست هوش مصنوعی</b>\n{error}',
+  ai_protocol_switched: '✅ پروتکل API به {adapter} تغییر یافت.',
+  ai_ch_simple_intro:
+    'می‌توانید سرویس هوش مصنوعی اختصاصی خود را برای این کانال متصل کنید یا از هوش مصنوعی پیش‌فرض پلتفرم استفاده نمایید.',
+  ai_ch_using_custom: 'حالت فعال: <b>هوش مصنوعی اختصاصی کانال</b>',
+  ai_ch_using_platform: 'حالت فعال: <b>هوش مصنوعی پیش‌فرض پلتفرم</b>',
+  btn_ai_use_custom: '🔀 حالت: اولویت با سرویس اختصاصی',
+  btn_ai_use_platform: '🔀 حالت: فقط سرویس پلتفرم',
+
+  // صفحه تشخیص ۵ مرحله‌ای کانال و هوش مصنوعی
+  diag_title: '🧪 <b>تست و عیب‌یابی کامل — {title}</b>',
+  diag_verdict_ok:
+    '✅ <b>همه‌چیز آماده است!</b> اتصال هوش مصنوعی، قالب‌بندی و دسترسی کانال با موفقیت تأیید شد.',
+  diag_verdict_fail: '⚠️ <b>مشکلی شناسایی شد</b> — مراحل خطادار زیر را بررسی کنید:',
+  diag_stage_perms: 'دسترسی ربات در کانال',
+  diag_stage_ai_conn: 'اتصال و مدل هوش مصنوعی',
+  diag_stage_extract: 'استخراج محتوا از منبع',
+  diag_stage_ai_gen: 'تولید محتوا با هوش مصنوعی',
+  diag_stage_format: 'قالب‌بندی تلگرام',
+  diag_stage_publish: 'ارسال واقعی در کانال',
+  diag_err_incorrect_channel_config:
+    'دسترسی به کانال ممکن نیست — تنظیمات کانال را بررسی یا دوباره ثبت کنید.',
+  diag_err_missing_bot_permissions:
+    'ربات در این کانال ادمین نیست. ابتدا ربات را به‌عنوان ادمین اضافه کنید.',
+  diag_err_missing_publish_permissions:
+    'ربات مجوز «ارسال پیام (Post Messages)» در این کانال را ندارد.',
+  diag_err_channel_paused: 'کانال در حالت توقف است (دسترسی‌های ربات سالم است).',
+  diag_err_no_ai_provider: 'هیچ سرویس هوش مصنوعی فعالی متصل نیست. ابتدا یک سرویس اضافه کنید.',
+  diag_err_no_ai_model: 'سرویس هوش مصنوعی متصل است اما هنوز مدل پیش‌فرضی انتخاب نشده است.',
+  diag_err_provider_circuit_open:
+    'سرویس هوش مصنوعی پس از خطاهای پیاپی موقتاً غیرفعال شده است. کلید API را بررسی یا از تنظیمات پیشرفته ریست کنید.',
+  diag_err_provider_connection_failed:
+    'اتصال به آدرس سرویس هوش مصنوعی برقرار نشد (خطای شبکه یا تایم‌اوت).',
+  diag_err_invalid_api_key:
+    'کلید API هوش مصنوعی نامعتبر است (401/403). کلید را در بخش هوش مصنوعی اصلاح کنید.',
+  diag_err_unsupported_model: 'مدل انتخاب‌شده توسط این سرویس پشتیبانی نمی‌شود یا در دسترس نیست.',
+  diag_err_ai_rate_limited: 'محدودیت نرخ یا اتمام اعتبار در سرویس هوش مصنوعی (429).',
+  diag_err_invalid_ai_response: 'هوش مصنوعی پاسخ نامعتبر یا با ساختار اشتباه برگرداند.',
+  diag_err_ai_request_failed:
+    'درخواست به هوش مصنوعی ناموفق بود. برای خطای دقیق، جزئیات فنی را ببینید.',
+  diag_err_content_extraction_failed:
+    'دریافت یا خواندن منبع محتوا با خطا مواجه شد (هوش مصنوعی با متن نمونه تست شد).',
+  diag_err_formatting_error: 'قالب‌بندی متن تولیدشده برای تلگرام معتبر نبود.',
+  diag_err_telegram_api_error: 'تلگرام ارسال پیام آزمایشی را رد کرد.',
+  diag_sample_synthetic_note:
+    'هنوز منبعی اضافه نشده — هوش مصنوعی و قالب‌بندی با یک خبر نمونه داخلی تست شد.',
+  diag_tech_hdr: '\n\n<b>🔎 جزئیات فنی</b>\n',
+  diag_live_sent_ok: '🚀 <b>پست آزمایشی با موفقیت در کانال منتشر شد!</b> (پیام #{msgId})',
+  diag_live_deleted_ok: '🗑️ پست آزمایشی از کانال حذف شد.',
+  diag_live_delete_fail: '⚠️ حذف پست آزمایشی ممکن نشد (ممکن است ربات مجوز حذف پیام نداشته باشد).',
+  btn_diag_send_live: '🚀 ارسال پست آزمایشی به کانال',
+  btn_diag_open_post: '↗️ مشاهده پست آزمایشی',
+  btn_diag_delete_post: '🗑️ حذف پست آزمایشی',
+  btn_diag_show_tech: '🔎 جزئیات فنی',
+  btn_diag_hide_tech: '🙈 مخفی کردن جزئیات',
+  pip_process_done_with_err:
+    '⚡ {processed} مورد پردازش شد ({pending} بررسی، {scheduled} زمان‌بندی، {rejected} رد، {errors} خطا).',
+
+  // تنظیمات تعاملی پلن رایگان و پلن‌ها برای مدیر ارشد
+  btn_admin_free_plan: '🎁 تنظیمات پلن رایگان',
+  admin_plan_status_line: '• وضعیت: {status}\n• مدت اعتبار: <code>{duration}</code>',
+  admin_plan_unlimited_days: 'نامحدود (۰ روز)',
+  admin_plan_days_val: '{days} روز',
+  btn_pf_duration: '⏱️ مدت: {val}',
+  btn_pf_channels: '📢 سقف کانال: {val}',
+  btn_pf_sources: '📡 سقف منبع/کانال: {val}',
+  btn_pf_posts: '📝 انتشار روزانه: {val}',
+  btn_pf_ai: '🤖 سقف AI روزانه: {val}',
+  btn_pf_price: '⭐ قیمت: {val}',
+  btn_pf_private_ai: '🔑 AI اختصاصی: {state}',
+  btn_pf_qa: '💬 پرسش‌وپاسخ گروه: {state}',
+  admin_plan_field_prompt:
+    '✏️ <b>ویرایش {field}</b> برای پلن <b>{planName}</b>\nمقدار فعلی: <code>{current}</code>\n\nعدد صحیح غیرمنفی جدید را ارسال کنید (برای مدت نامحدود عدد <code>0</code> بفرستید):',
+  pf_label_duration: 'مدت اعتبار (روز)',
+  pf_label_channels: 'حداکثر تعداد کانال',
+  pf_label_sources: 'حداکثر منبع در هر کانال',
+  pf_label_posts: 'حداکثر انتشار روزانه',
+  pf_label_ai: 'حداکثر درخواست AI روزانه',
+  pf_label_price: 'قیمت (Telegram Stars)',
 };

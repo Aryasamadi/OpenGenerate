@@ -84,11 +84,7 @@ export function renderAdminDashboard(data: AdminDashboardData, tr: Translator): 
         inlineButton(tr('btn_admin_audit'), 'adm:aud:1'),
       ],
       [inlineButton(tr('btn_admin_texts'), 'adm:xl:en:a:1'), inlineButton(autoBtn, 'adm:auto')],
-      [
-        inlineButton(tr('btn_admin_test_job'), 'adm:ping'),
-        inlineButton(tr('btn_refresh'), 'adm:home'),
-      ],
-      [inlineButton(tr('btn_back_home'), 'home')],
+      [inlineButton(tr('btn_refresh'), 'adm:home'), inlineButton(tr('btn_back_home'), 'home')],
     ],
   };
 }
@@ -246,7 +242,7 @@ export function renderAdminUserDetail(
     status,
   });
   if (walletBalance !== undefined) {
-    text += `\n• Wallet: <code>${walletBalance} ⭐</code>`;
+    text += `\n${tr('admin_wallet_line', { balance: walletBalance })}`;
   }
 
   const rows: InlineKeyboardButton[][] = [
@@ -380,7 +376,7 @@ export function renderAdminTicketDetail(
     ? `👤 <code>${owner.id}</code> (${escapeHtml(owner.firstName)}${owner.username ? ` · @${escapeHtml(owner.username)}` : ''})`
     : `👤 <code>${ticket.userId}</code>`;
 
-  const thread = renderTicketMessages(messages);
+  const thread = renderTicketMessages(messages, tr);
   const rows: InlineKeyboardButton[][] = [
     [
       inlineButton(tr('support_btn_reply'), `adm:tr:${ticket.id}`),

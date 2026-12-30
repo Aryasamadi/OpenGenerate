@@ -2,7 +2,7 @@
 
 An open-source, AI-powered Telegram content automation and publishing platform built from a single, runtime-agnostic TypeScript core.
 
-> **Status:** **`v1.0.0` Production Release** — all 9 roadmap phases complete! Portable TypeScript core (`@opengenerate/core`), dialect-neutral storage & incremental migrations (`0001`–`0009`), durable lease-based job queue with DLQ recovery, SHA-256 integrity-verified portable data export/import (`SQLite ↔ PostgreSQL 16`), 3-role RBAC, bilingual (`en`/`fa`) edit-in-place Telegram UI, Telegram Stars (`XTR`) billing & atomic wallet ledger, multi-channel verification & ownership recovery, zero-dependency content ingestion (RSS/Atom/API/Sitemap/HTML) with SSRF guard, multi-provider AI infrastructure with custom Base URLs & searchable Model Explorer, automated content processing & quiet-hours publishing pipeline, linked discussion-group AI Q&A, Super-Admin flood-safe broadcasts & health/executive dashboards, hardened Docker/VPS runtime, and Telegram Serverless (`tgcloud`) bundler verified in a stripped V8 sandbox.
+> **Status:** **`v1.1.0` Production Release** — Portable TypeScript core (`@opengenerate/core`), dialect-neutral storage & incremental migrations (`0001`–`0010`), durable lease-based job queue with DLQ recovery, SHA-256 integrity-verified portable data export/import (`SQLite ↔ PostgreSQL 16`), 3-role RBAC, streamlined bilingual (`en`/`fa`) edit-in-place Telegram UI centered on `My Channels`, deep-link full-article reader with exact-post return (`بازگشت به کانال`), zero-preset AI provider setup & searchable Model Explorer, independent 5-stage AI & channel diagnostics, fully configurable Free Plan & Telegram Stars (`XTR`) billing, multi-channel verification & ownership recovery, zero-dependency content ingestion (RSS/Atom/API/Sitemap/HTML) with SSRF guard, automated content processing & quiet-hours publishing, linked discussion-group AI Q&A, Super-Admin flood-safe broadcasts & health/executive dashboards, hardened Docker/VPS runtime, and Telegram Serverless (`tgcloud`) bundler verified in a stripped V8 sandbox.
 
 ---
 
@@ -62,6 +62,7 @@ Useful commands:
 
 ## Documentation & Runbooks
 
+- [UX Redesign, Menu Architecture & Legacy Reference Audit](docs/UX_REDESIGN_AND_AUDIT.md)
 - [Operations, Deployment, Backup & Upgrade Runbook](docs/OPERATIONS.md)
 - [v1.0.0 Security Audit & Threat Model](docs/SECURITY_AUDIT.md)
 - [Changelog](CHANGELOG.md)

@@ -1,5 +1,11 @@
 import type { Message } from '@grammyjs/types';
-import { type AiModelRole, getPresetByCode } from '../ai/types.js';
+import {
+  type AiAdapterKind,
+  type AiModelRole,
+  deriveProviderNameFromUrl,
+  detectAdapterFromBaseUrl,
+  getPresetByCode,
+} from '../ai/types.js';
 import type { Translator } from '../i18n/index.js';
 import { parseHttpUrl } from '../ingestion/url-guard.js';
 import type { Clock, KvStore, Logger } from '../ports.js';
@@ -9,22 +15,26 @@ import { DomainError } from '../services/errors.js';
 import type { User } from '../storage/repositories.js';
 import type { BotApi } from '../telegram/api.js';
 import type { DialogState, DialogStore } from './dialog.js';
-import type { ScreenView } from './panel.js';
+import { inlineButton, type ScreenView } from './panel.js';
 import {
+  formatConnectionTestBanner,
   renderAiHealthReport,
   renderChannelProvidersList,
   renderEnabledModelsList,
+  renderManualProtocolPicker,
   renderModelDetail,
   renderModelExplorer,
+  renderProviderAdvancedMenu,
   renderProviderDeleteConfirm,
   renderProviderDetail,
-  renderProviderPresetPicker,
+  renderProviderEditMenu,
   renderPublicProvidersList,
 } from './screens/ai-screens.js';
 import { renderPrompt } from './screens/user-screens.js';
 
 const PRIORITY_CYCLE = [10, 50, 100, 200] as const;
 const ROLE_CYCLE: readonly AiModelRole[] = ['default', 'fast', 'quality', 'qa'];
+const ADAPTER_CYCLE: readonly AiAdapterKind[] = ['openai_compat', 'anthropic', 'gemini'];
 const BROWSE_STATE_TTL = 900; // 15 minutes
 
 interface BrowseFilterState {
@@ -63,6 +73,12 @@ export class AiBotHandlers {
     await this.deps.kv.set(this.browseKey(userId, providerId), state, BROWSE_STATE_TTL);
   }
 
+  private sendTyping(chatId: number): void {
+    void this.deps.api
+      .call('sendChatAction', { chat_id: chatId, action: 'typing' })
+      .catch(() => undefined);
+  }
+
   async handleCallback(
     user: User,
     parts: string[],
@@ -75,15 +91,24 @@ export class AiBotHandlers {
       case 'pl': {
         const page = parsePosInt(parts[2], 1);
         const list = await this.deps.ai.listPublicProviders(user.id, page);
-        return { view: renderPublicProvidersList(list, nowSec, tr) };
+        const defMap = await this.deps.ai.getDefaultModelsMap(list.items);
+        return { view: renderPublicProvidersList(list, nowSec, tr, defMap) };
       }
 
       case 'cl': {
         const channelId = parsePosInt(parts[2], 0);
         const page = parsePosInt(parts[3], 1);
         const res = await this.deps.ai.listChannelProviders(user.id, channelId, page);
+        const defMap = await this.deps.ai.getDefaultModelsMap(res.page.items);
         return {
-          view: renderChannelProvidersList(res.channel, res.allowPrivateAi, res.page, nowSec, tr),
+          view: renderChannelProvidersList(
+            res.channel,
+            res.allowPrivateAi,
+            res.page,
+            nowSec,
+            tr,
+            defMap,
+          ),
         };
       }
 
@@ -94,30 +119,74 @@ export class AiBotHandlers {
           preferPrivateAi: !ch.contentConfig.preferPrivateAi,
         });
         const res = await this.deps.ai.listChannelProviders(user.id, channelId, 1);
+        const defMap = await this.deps.ai.getDefaultModelsMap(res.page.items);
         return {
-          view: renderChannelProvidersList(res.channel, res.allowPrivateAi, res.page, nowSec, tr),
+          view: renderChannelProvidersList(
+            res.channel,
+            res.allowPrivateAi,
+            res.page,
+            nowSec,
+            tr,
+            defMap,
+          ),
         };
       }
 
-      case 'st': {
+      case 'st':
+      case 'hlth': {
         const report = await this.deps.ai.getHealthReport(user.id);
         return { view: renderAiHealthReport(report, tr) };
       }
 
+      // Direct, zero-preset registration flow: Base URL -> API Key -> auto-test -> model selection!
       case 'a': {
         const scopeCode = parts[2];
         if (scopeCode === 'p') {
           if (user.role !== 'super_admin') throw new DomainError('FORBIDDEN', tr('admin_denied'));
-          return { view: renderProviderPresetPicker('public', null, tr) };
+          await this.deps.dialogs.set(user.id, {
+            kind: 'ai_direct_baseurl',
+            scope: 'public',
+            channelId: null,
+          });
+          return {
+            view: renderPrompt(tr('ai_direct_baseurl_prompt'), tr, 'ai:pl:1', [
+              inlineButton(tr('btn_ai_other_protocol'), 'ai:advadd:p'),
+            ]),
+          };
         }
         const channelId = parsePosInt(parts[3], 0);
         const res = await this.deps.ai.listChannelProviders(user.id, channelId, 1);
         if (!res.allowPrivateAi && user.role !== 'super_admin') {
-          throw new DomainError('FORBIDDEN', 'Private AI requires a plan with Private AI enabled.');
+          throw new DomainError(
+            'LIMIT_EXCEEDED',
+            'Private AI requires a plan with Private AI enabled.',
+            { limitKind: 'private_ai' },
+          );
         }
-        return { view: renderProviderPresetPicker('channel', channelId, tr) };
+        await this.deps.dialogs.set(user.id, {
+          kind: 'ai_direct_baseurl',
+          scope: 'channel',
+          channelId,
+        });
+        return {
+          view: renderPrompt(tr('ai_direct_baseurl_prompt'), tr, `ai:cl:${channelId}:1`, [
+            inlineButton(tr('btn_ai_other_protocol'), `ai:advadd:c:${channelId}`),
+          ]),
+        };
       }
 
+      // Optional manual protocol picker when user explicitly requests non-auto-detected adapter
+      case 'advadd': {
+        const scopeCode = parts[2];
+        const isPublic = scopeCode === 'p';
+        if (isPublic && user.role !== 'super_admin') {
+          throw new DomainError('FORBIDDEN', tr('admin_denied'));
+        }
+        const channelId = isPublic ? null : parsePosInt(parts[3], 0);
+        return { view: renderManualProtocolPicker(isPublic ? 'public' : 'channel', channelId, tr) };
+      }
+
+      // Backwards-compatible preset / explicit protocol selection
       case 'ap': {
         const scopeCode = parts[2];
         const isPublic = scopeCode === 'p';
@@ -129,7 +198,7 @@ export class AiBotHandlers {
         if (isPublic && user.role !== 'super_admin') {
           throw new DomainError('FORBIDDEN', tr('admin_denied'));
         }
-        const backCb = isPublic ? 'ai:a:p' : `ai:a:c:${channelId}`;
+        const backCb = isPublic ? 'ai:pl:1' : `ai:cl:${channelId}:1`;
 
         if (preset.askBaseUrl) {
           await this.deps.dialogs.set(user.id, {
@@ -153,7 +222,7 @@ export class AiBotHandlers {
         });
         return {
           view: renderPrompt(
-            tr('ai_apikey_prompt', { name: preset.label, baseUrl: preset.defaultBaseUrl }),
+            tr('ai_direct_apikey_prompt', { name: preset.label, baseUrl: preset.defaultBaseUrl }),
             tr,
             backCb,
           ),
@@ -162,17 +231,80 @@ export class AiBotHandlers {
 
       case 'v': {
         const pid = parsePosInt(parts[2], 0);
+        const { provider, modelCount, defaultModel } = await this.deps.ai.getProviderForActor(
+          user.id,
+          pid,
+        );
+        return {
+          view: renderProviderDetail(provider, modelCount, nowSec, tr, undefined, defaultModel),
+        };
+      }
+
+      // Direct Provider Connectivity & Default Model Test
+      case 'test': {
+        const pid = parsePosInt(parts[2], 0);
+        this.sendTyping(user.id);
+        const testRes = await this.deps.ai.testProviderConnection(user.id, pid);
+        const { modelCount } = await this.deps.ai.getProviderForActor(user.id, pid);
+        const banner = formatConnectionTestBanner(testRes, tr);
+        return {
+          view: renderProviderDetail(
+            testRes.provider,
+            modelCount,
+            this.deps.clock.now(),
+            tr,
+            banner,
+            testRes.defaultModel,
+          ),
+          toast: testRes.ok ? `✅ ${testRes.latencyMs}ms` : undefined,
+        };
+      }
+
+      case 'ed': {
+        const pid = parsePosInt(parts[2], 0);
+        const { provider } = await this.deps.ai.getProviderForActor(user.id, pid);
+        return { view: renderProviderEditMenu(provider, tr) };
+      }
+
+      case 'adv': {
+        const pid = parsePosInt(parts[2], 0);
         const { provider, modelCount } = await this.deps.ai.getProviderForActor(user.id, pid);
-        return { view: renderProviderDetail(provider, modelCount, nowSec, tr) };
+        return { view: renderProviderAdvancedMenu(provider, modelCount, tr) };
+      }
+
+      case 'adp': {
+        const pid = parsePosInt(parts[2], 0);
+        const { provider, modelCount } = await this.deps.ai.getProviderForActor(user.id, pid);
+        const idx = ADAPTER_CYCLE.indexOf(provider.adapter);
+        const nextAdapter = ADAPTER_CYCLE[(idx + 1) % ADAPTER_CYCLE.length]!;
+        const updated = await this.deps.ai.updateProvider(user.id, pid, { adapter: nextAdapter });
+        return {
+          view: renderProviderAdvancedMenu(updated, modelCount, tr),
+          toast: tr('ai_protocol_switched', { adapter: nextAdapter }),
+        };
+      }
+
+      case 'rn': {
+        const pid = parsePosInt(parts[2], 0);
+        const { provider } = await this.deps.ai.getProviderForActor(user.id, pid);
+        await this.deps.dialogs.set(user.id, { kind: 'ai_edit_name', providerId: pid });
+        return {
+          view: renderPrompt(tr('ai_rename_prompt', { name: provider.name }), tr, `ai:ed:${pid}`),
+        };
       }
 
       case 'g': {
         const pid = parsePosInt(parts[2], 0);
-        const { provider, modelCount } = await this.deps.ai.getProviderForActor(user.id, pid);
+        const { provider, modelCount, defaultModel } = await this.deps.ai.getProviderForActor(
+          user.id,
+          pid,
+        );
         const updated = await this.deps.ai.updateProvider(user.id, pid, {
           isActive: !provider.isActive,
         });
-        return { view: renderProviderDetail(updated, modelCount, nowSec, tr) };
+        return {
+          view: renderProviderDetail(updated, modelCount, nowSec, tr, undefined, defaultModel),
+        };
       }
 
       case 'pr': {
@@ -181,7 +313,7 @@ export class AiBotHandlers {
         const idx = PRIORITY_CYCLE.indexOf(provider.priority as (typeof PRIORITY_CYCLE)[number]);
         const nextP = PRIORITY_CYCLE[(idx + 1) % PRIORITY_CYCLE.length]!;
         const updated = await this.deps.ai.updateProvider(user.id, pid, { priority: nextP });
-        return { view: renderProviderDetail(updated, modelCount, nowSec, tr) };
+        return { view: renderProviderAdvancedMenu(updated, modelCount, tr) };
       }
 
       case 'rc': {
@@ -189,7 +321,7 @@ export class AiBotHandlers {
         const updated = await this.deps.ai.resetProviderCircuit(user.id, pid);
         const { modelCount } = await this.deps.ai.getProviderForActor(user.id, pid);
         return {
-          view: renderProviderDetail(updated, modelCount, nowSec, tr),
+          view: renderProviderAdvancedMenu(updated, modelCount, tr),
           toast: tr('ai_circuit_reset_ok'),
         };
       }
@@ -202,7 +334,7 @@ export class AiBotHandlers {
           view: renderPrompt(
             tr('ai_edit_baseurl_prompt', { name: provider.name, baseUrl: provider.baseUrl }),
             tr,
-            `ai:v:${pid}`,
+            `ai:ed:${pid}`,
           ),
         };
       }
@@ -212,7 +344,7 @@ export class AiBotHandlers {
         const { provider } = await this.deps.ai.getProviderForActor(user.id, pid);
         await this.deps.dialogs.set(user.id, { kind: 'ai_edit_key', providerId: pid });
         return {
-          view: renderPrompt(tr('ai_edit_key_prompt', { name: provider.name }), tr, `ai:v:${pid}`),
+          view: renderPrompt(tr('ai_edit_key_prompt', { name: provider.name }), tr, `ai:ed:${pid}`),
         };
       }
 
@@ -227,14 +359,23 @@ export class AiBotHandlers {
         const deleted = await this.deps.ai.deleteProvider(user.id, pid);
         if (deleted.scope === 'public') {
           const list = await this.deps.ai.listPublicProviders(user.id, 1);
+          const defMap = await this.deps.ai.getDefaultModelsMap(list.items);
           return {
-            view: renderPublicProvidersList(list, nowSec, tr),
+            view: renderPublicProvidersList(list, nowSec, tr, defMap),
             toast: tr('ai_deleted_ok'),
           };
         }
         const res = await this.deps.ai.listChannelProviders(user.id, deleted.channelId!, 1);
+        const defMap = await this.deps.ai.getDefaultModelsMap(res.page.items);
         return {
-          view: renderChannelProvidersList(res.channel, res.allowPrivateAi, res.page, nowSec, tr),
+          view: renderChannelProvidersList(
+            res.channel,
+            res.allowPrivateAi,
+            res.page,
+            nowSec,
+            tr,
+            defMap,
+          ),
           toast: tr('ai_deleted_ok'),
         };
       }
@@ -246,12 +387,34 @@ export class AiBotHandlers {
         const st = await this.getBrowseState(user.id, pid);
         st.page = page;
         await this.setBrowseState(user.id, pid, st);
-        const res = await this.deps.ai.browseProviderModels(user.id, pid, {
-          query: st.query,
-          family: st.family,
-          page,
-        });
-        return { view: renderModelExplorer(res, tr) };
+        try {
+          const res = await this.deps.ai.browseProviderModels(user.id, pid, {
+            query: st.query,
+            family: st.family,
+            page,
+          });
+          return { view: renderModelExplorer(res, tr) };
+        } catch (err) {
+          // Graceful fallback when endpoint does not expose /models: prompt manual model ID directly
+          const { provider, modelCount, defaultModel } = await this.deps.ai.getProviderForActor(
+            user.id,
+            pid,
+          );
+          const msg = err instanceof Error ? err.message : String(err);
+          return {
+            view: renderProviderDetail(
+              provider,
+              modelCount,
+              nowSec,
+              tr,
+              tr('ai_provider_created_manual_hint', {
+                name: provider.name,
+                error: msg.slice(0, 140),
+              }),
+              defaultModel,
+            ),
+          };
+        }
       }
 
       case 'bf': {
@@ -334,7 +497,7 @@ export class AiBotHandlers {
         };
       }
 
-      // --- Enabled Models & Live Ping Test ---
+      // --- Enabled Models, Default Selection & Live Ping Test ---
       case 'ml': {
         const pid = parsePosInt(parts[2], 0);
         const page = parsePosInt(parts[3], 1);
@@ -348,8 +511,18 @@ export class AiBotHandlers {
         return { view: renderModelDetail(model, provider, tr) };
       }
 
+      case 'mdset': {
+        const mid = parsePosInt(parts[2], 0);
+        const { model, provider } = await this.deps.ai.setDefaultModel(user.id, mid);
+        return {
+          view: renderModelDetail(model, provider, tr),
+          toast: tr('ai_default_model_set', { model: model.modelId }),
+        };
+      }
+
       case 'mt': {
         const mid = parsePosInt(parts[2], 0);
+        this.sendTyping(user.id);
         const result = await this.deps.ai.testModel(user.id, mid);
         return {
           view: renderModelDetail(result.model, result.provider, tr, result),
@@ -399,6 +572,7 @@ export class AiBotHandlers {
     const nowSec = this.deps.clock.now();
 
     switch (dialog.kind) {
+      case 'ai_direct_baseurl':
       case 'ai_add_baseurl': {
         let name: string | undefined;
         let rawUrl = text;
@@ -408,18 +582,22 @@ export class AiBotHandlers {
           rawUrl = text.slice(pipe + 1).trim();
         }
         const parsed = parseHttpUrl(rawUrl);
-        const finalName = name ?? parsed.host.replace(/^www\./, '');
+        const adapter =
+          dialog.kind === 'ai_add_baseurl'
+            ? dialog.adapter
+            : (dialog.adapter ?? detectAdapterFromBaseUrl(parsed.href));
+        const finalName = name ?? deriveProviderNameFromUrl(parsed.href);
         await this.deps.dialogs.set(user.id, {
           kind: 'ai_add_apikey',
           scope: dialog.scope,
           channelId: dialog.channelId,
-          adapter: dialog.adapter,
+          adapter,
           name: finalName,
           baseUrl: parsed.href,
         });
-        const backCb = dialog.scope === 'public' ? 'ai:a:p' : `ai:a:c:${dialog.channelId}`;
+        const backCb = dialog.scope === 'public' ? 'ai:pl:1' : `ai:cl:${dialog.channelId}:1`;
         return renderPrompt(
-          tr('ai_apikey_prompt', { name: finalName, baseUrl: parsed.href }),
+          tr('ai_direct_apikey_prompt', { name: finalName, baseUrl: parsed.href }),
           tr,
           backCb,
         );
@@ -453,50 +631,74 @@ export class AiBotHandlers {
           apiKey,
         });
         await this.deps.dialogs.clear(user.id);
+        this.sendTyping(chatId);
 
-        // Auto-discover remote models right after saving the token and open Model Explorer!
-        try {
+        // Immediately test connectivity & fetch available models so user gets clear feedback right away!
+        const connTest = await this.deps.ai.testProviderConnection(user.id, created.id);
+        if (connTest.ok && connTest.modelsDiscovered > 0) {
           await this.setBrowseState(user.id, created.id, { query: null, family: null, page: 1 });
           const browse = await this.deps.ai.browseProviderModels(user.id, created.id, {
             page: 1,
-            refresh: true,
+            refresh: false,
           });
-          if (browse.totalCatalog > 0) {
-            return renderModelExplorer(
-              browse,
-              tr,
-              tr('ai_provider_created_browse_ok', {
-                name: created.name,
-                count: browse.totalCatalog,
-              }),
-            );
-          }
-          return renderProviderDetail(
-            created,
-            0,
-            nowSec,
+          return renderModelExplorer(
+            browse,
             tr,
-            tr('ai_provider_created_ok', { name: created.name }),
-          );
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          return renderProviderDetail(
-            created,
-            0,
-            nowSec,
-            tr,
-            tr('ai_provider_created_manual_hint', { name: created.name, error: msg.slice(0, 140) }),
+            tr('ai_conn_ok_pick_model', {
+              latencyMs: connTest.latencyMs,
+              count: browse.totalCatalog,
+            }),
           );
         }
+
+        const banner = connTest.ok
+          ? tr('ai_provider_created_ok', { name: created.name })
+          : `${formatConnectionTestBanner(connTest, tr)}\n\n${tr(
+              'ai_provider_created_manual_hint',
+              {
+                name: created.name,
+                error: connTest.error ?? 'Model list unavailable',
+              },
+            )}`;
+        return renderProviderDetail(connTest.provider, 0, this.deps.clock.now(), tr, banner, null);
+      }
+
+      case 'ai_edit_name': {
+        const updated = await this.deps.ai.updateProvider(user.id, dialog.providerId, {
+          name: text,
+        });
+        const { modelCount, defaultModel } = await this.deps.ai.getProviderForActor(
+          user.id,
+          updated.id,
+        );
+        await this.deps.dialogs.clear(user.id);
+        return renderProviderDetail(
+          updated,
+          modelCount,
+          nowSec,
+          tr,
+          tr('ai_renamed_ok'),
+          defaultModel,
+        );
       }
 
       case 'ai_edit_baseurl': {
         const updated = await this.deps.ai.updateProvider(user.id, dialog.providerId, {
           baseUrl: text,
         });
-        const { modelCount } = await this.deps.ai.getProviderForActor(user.id, updated.id);
+        const { modelCount, defaultModel } = await this.deps.ai.getProviderForActor(
+          user.id,
+          updated.id,
+        );
         await this.deps.dialogs.clear(user.id);
-        return renderProviderDetail(updated, modelCount, nowSec, tr, tr('ai_baseurl_saved'));
+        return renderProviderDetail(
+          updated,
+          modelCount,
+          nowSec,
+          tr,
+          tr('ai_baseurl_saved'),
+          defaultModel,
+        );
       }
 
       case 'ai_edit_key': {
@@ -507,9 +709,19 @@ export class AiBotHandlers {
         }
         const apiKey = text.toLowerCase() === 'none' ? null : text;
         const updated = await this.deps.ai.updateProvider(user.id, dialog.providerId, { apiKey });
-        const { modelCount } = await this.deps.ai.getProviderForActor(user.id, updated.id);
+        const { modelCount, defaultModel } = await this.deps.ai.getProviderForActor(
+          user.id,
+          updated.id,
+        );
         await this.deps.dialogs.clear(user.id);
-        return renderProviderDetail(updated, modelCount, nowSec, tr, tr('ai_key_saved'));
+        return renderProviderDetail(
+          updated,
+          modelCount,
+          nowSec,
+          tr,
+          tr('ai_key_saved'),
+          defaultModel,
+        );
       }
 
       case 'ai_model_search': {

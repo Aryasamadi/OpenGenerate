@@ -186,10 +186,19 @@ export class SourceService {
       this.plans.getUserEntitlements(channel.ownerUserId),
       this.sources.countByChannel(channel.id),
     ]);
-    if (currentCount >= ent.plan.maxSourcesPerChannel) {
+    if (!ent.hasActivePlan || currentCount >= ent.plan.maxSourcesPerChannel) {
       throw new DomainError(
         'LIMIT_EXCEEDED',
-        `Plan "${ent.plan.nameEn}" allows up to ${ent.plan.maxSourcesPerChannel} source(s) per channel. Upgrade your plan or delete an unused source first.`,
+        ent.hasActivePlan
+          ? `Plan "${ent.plan.nameEn}" allows up to ${ent.plan.maxSourcesPerChannel} source(s) per channel. Upgrade your plan or delete an unused source first.`
+          : 'You do not have an active subscription plan. Send /subscribe to view available plans.',
+        {
+          limitKind: 'sources',
+          used: currentCount,
+          limit: ent.hasActivePlan ? ent.plan.maxSourcesPerChannel : 0,
+          planName: ent.plan.nameEn,
+          hasActivePlan: ent.hasActivePlan,
+        },
       );
     }
 

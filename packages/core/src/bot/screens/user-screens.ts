@@ -44,6 +44,20 @@ export function renderOnboarding(tr: Translator): ScreenView {
   };
 }
 
+/** Concise welcome screen for new users before panel initialization (Scenario B). */
+export function renderWelcomeCreatePanel(user: User, tr: Translator): ScreenView {
+  const rows: InlineKeyboardButton[][] = [[inlineButton(tr('btn_create_panel'), 'onb:create')]];
+  if (user.role === 'super_admin') {
+    rows.push([inlineButton(tr('btn_admin'), 'adm:home')]);
+  }
+  return {
+    text: `${tr('welcome_panel_title')}\n\n${tr('welcome_panel_body', {
+      name: user.firstName || 'friend',
+    })}`,
+    keyboard: rows,
+  };
+}
+
 export function renderMandatoryGate(tr: Translator, missing: MandatoryChannel[]): ScreenView {
   const rows: InlineKeyboardButton[][] = missing.map((ch) => [
     urlButton(`📢 ${ch.title}`, ch.inviteUrl),
@@ -55,18 +69,12 @@ export function renderMandatoryGate(tr: Translator, missing: MandatoryChannel[])
   };
 }
 
+/**
+ * Simplified main menu centered on one clear primary action: "کانال‌های من / My Channels".
+ * Secondary operations remain accessible via slash commands (/subscribe, /profile, /lang, /support, /help, /create).
+ */
 export function renderHome(user: User, tr: Translator): ScreenView {
-  const roleLine =
-    user.role === 'super_admin'
-      ? tr('home_role_admin')
-      : user.role === 'channel_admin'
-        ? tr('home_role_channel_admin')
-        : tr('home_role_user');
-  const rows: InlineKeyboardButton[][] = [
-    [inlineButton(tr('btn_channels'), 'channels'), inlineButton(tr('btn_subscription'), 'sub')],
-    [inlineButton(tr('btn_support'), 'sup:l:1'), inlineButton(tr('btn_account'), 'account')],
-    [inlineButton(tr('btn_settings'), 'settings'), inlineButton(tr('btn_help'), 'help')],
-  ];
+  const rows: InlineKeyboardButton[][] = [[inlineButton(tr('btn_channels'), 'channels')]];
   if (user.role === 'super_admin') {
     rows.push([inlineButton(tr('btn_admin'), 'adm:home')]);
   }
@@ -75,7 +83,7 @@ export function renderHome(user: User, tr: Translator): ScreenView {
       `${tr('home_title')}\n\n` +
       `${tr('home_greeting', { name: user.firstName || 'friend' })}\n` +
       `${tr('home_subtitle')}\n\n` +
-      `${roleLine}`,
+      `<i>${tr('home_commands_hint')}</i>`,
     keyboard: rows,
   };
 }
@@ -90,7 +98,7 @@ export function renderAccount(user: User, locale: Locale, tr: Translator): Scree
       locale: localeLabel,
     })}`,
     keyboard: [
-      [inlineButton(tr('btn_settings'), 'settings')],
+      [inlineButton(tr('btn_subscription'), 'sub'), inlineButton(tr('btn_settings'), 'settings')],
       [inlineButton(tr('btn_back_home'), 'home')],
     ],
   };
@@ -118,10 +126,55 @@ export function renderHelp(tr: Translator): ScreenView {
   };
 }
 
-export function renderNotice(text: string, tr: Translator): ScreenView {
+export function renderNotice(text: string, tr: Translator, backCb = 'home'): ScreenView {
   return {
     text,
-    keyboard: [[inlineButton(tr('btn_back_home'), 'home')]],
+    keyboard: [[inlineButton(backCb === 'home' ? tr('btn_back_home') : tr('btn_back'), backCb)]],
+  };
+}
+
+/** Contextual upgrade screen shown ONLY when a user reaches a plan limit or feature gate. */
+export function renderPlanLimitNotice(
+  reasonText: string,
+  tr: Translator,
+  backCb = 'home',
+): ScreenView {
+  return {
+    text: `${tr('plan_limit_reached_title')}\n\n${tr('plan_limit_reached_body', { reason: reasonText })}`,
+    keyboard: [
+      [inlineButton(tr('btn_view_plans'), 'bil:plans')],
+      [inlineButton(backCb === 'home' ? tr('btn_back_home') : tr('btn_back'), backCb)],
+    ],
+  };
+}
+
+/** Article deep-link view with edit-in-place pagination and exact-post "Back to channel" button. */
+export function renderArticlePage(opts: {
+  token: string;
+  pageText: string;
+  page: number;
+  totalPages: number;
+  returnUrl: string | null;
+  tr: Translator;
+}): ScreenView {
+  const rows: InlineKeyboardButton[][] = [];
+  if (opts.totalPages > 1) {
+    const nav = paginationRow(
+      opts.page,
+      opts.totalPages,
+      (p) => `art:p:${opts.token}:${p}`,
+      opts.tr('btn_prev'),
+      opts.tr('btn_next'),
+    );
+    if (nav.length > 0) rows.push(nav);
+  }
+  if (opts.returnUrl) {
+    rows.push([urlButton(opts.tr('btn_article_back_channel'), opts.returnUrl)]);
+  }
+  return {
+    text: opts.pageText,
+    keyboard: rows,
+    disableWebPagePreview: true,
   };
 }
 
@@ -153,10 +206,17 @@ export function renderUserSupportList(page: PageResult<SupportTicket>, tr: Trans
   };
 }
 
-export function renderTicketMessages(messages: SupportMessage[]): string {
+export function renderTicketMessages(messages: SupportMessage[], tr?: Translator): string {
   return messages
     .map((m) => {
-      const badge = m.senderRole === 'admin' ? '🛡️ <b>Support</b>' : '👤 <b>User</b>';
+      const badge =
+        m.senderRole === 'admin'
+          ? tr
+            ? tr('ticket_sender_admin')
+            : '🛡️ <b>Support</b>'
+          : tr
+            ? tr('ticket_sender_user')
+            : '👤 <b>User</b>';
       return `${badge}\n${escapeHtml(m.body)}`;
     })
     .join('\n\n');
@@ -173,7 +233,7 @@ export function renderUserTicketDetail(
     { id: ticket.id, status: formatTicketStatus(tr, ticket.status), subject: ticket.subject },
     ['status'],
   );
-  const thread = renderTicketMessages(messages);
+  const thread = renderTicketMessages(messages, tr);
   const parts = [banner, header, thread].filter(Boolean);
 
   const rows: InlineKeyboardButton[][] = [];

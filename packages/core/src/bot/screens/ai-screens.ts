@@ -1,7 +1,12 @@
 import type { InlineKeyboardButton } from '@grammyjs/types';
-import { AI_PROVIDER_PRESETS, type AiModelRole } from '../../ai/types.js';
+import { AI_PROVIDER_PRESETS, type AiAdapterKind, type AiModelRole } from '../../ai/types.js';
 import type { Translator } from '../../i18n/index.js';
-import type { AiBrowseModelsResult, AiHealthReport, AiModelTestResult } from '../../services/ai.js';
+import type {
+  AiBrowseModelsResult,
+  AiHealthReport,
+  AiModelTestResult,
+  AiProviderConnectionTestResult,
+} from '../../services/ai.js';
 import type { Channel } from '../../storage/phase3-repositories.js';
 import type { AiModel, AiProvider } from '../../storage/phase5-repositories.js';
 import type { PageResult } from '../../storage/repositories.js';
@@ -21,6 +26,17 @@ function providerStatusLabel(p: AiProvider, nowSec: number, tr: Translator): str
     return tr('ai_status_circuit_open');
   if (p.consecutiveFailures > 0) return tr('ai_status_degraded');
   return tr('ai_status_healthy');
+}
+
+function formatAdapterLabel(adapter: AiAdapterKind): string {
+  switch (adapter) {
+    case 'anthropic':
+      return 'Anthropic';
+    case 'gemini':
+      return 'Google Gemini';
+    default:
+      return 'OpenAI-compatible';
+  }
 }
 
 function roleIcon(role: AiModelRole): string {
@@ -47,10 +63,47 @@ function formatUsdFromMicros(micros: number): string {
   return `$${(micros / 1_000_000).toFixed(4)}`;
 }
 
+/** Format a clear, non-generic diagnostic banner from an AiProviderConnectionTestResult. */
+export function formatConnectionTestBanner(
+  res: AiProviderConnectionTestResult,
+  tr: Translator,
+): string {
+  if (res.ok) {
+    if (res.completionTested && res.defaultModel) {
+      return tr('ai_conn_ok_full', {
+        latencyMs: res.latencyMs,
+        model: res.defaultModel.modelId,
+      });
+    }
+    return tr('ai_conn_ok_pick_model', {
+      latencyMs: res.latencyMs,
+      count: res.modelsDiscovered,
+    });
+  }
+
+  switch (res.failureCode) {
+    case 'invalid_api_key':
+      return tr('ai_conn_fail_key');
+    case 'connection_failed':
+      return tr('ai_conn_fail_network');
+    case 'invalid_endpoint':
+      return tr('ai_conn_fail_endpoint');
+    case 'unsupported_model':
+      return tr('ai_conn_fail_model', { model: res.defaultModel?.modelId ?? '—' });
+    case 'rate_limited':
+      return tr('ai_conn_fail_rate');
+    case 'invalid_response':
+      return tr('ai_conn_fail_response');
+    default:
+      return tr('ai_conn_fail_generic', { error: (res.error ?? 'Unknown error').slice(0, 160) });
+  }
+}
+
 export function renderPublicProvidersList(
   page: PageResult<AiProvider>,
   nowSec: number,
   tr: Translator,
+  defaultModelsByProvider: Record<number, string> = {},
 ): ScreenView {
   const rows: InlineKeyboardButton[][] = [
     [inlineButton(tr('btn_ai_add'), 'ai:a:p'), inlineButton(tr('btn_ai_health'), 'ai:st')],
@@ -58,7 +111,9 @@ export function renderPublicProvidersList(
 
   for (const p of page.items) {
     const icon = providerStatusIcon(p, nowSec);
-    rows.push([inlineButton(`${icon} [P${p.priority}] ${p.name.slice(0, 26)}`, `ai:v:${p.id}`)]);
+    const modelTag = defaultModelsByProvider[p.id];
+    const suffix = modelTag ? ` · ${modelTag.slice(0, 18)}` : '';
+    rows.push([inlineButton(`${icon} ${p.name.slice(0, 22)}${suffix}`, `ai:v:${p.id}`)]);
   }
 
   const nav = paginationRow(
@@ -87,27 +142,30 @@ export function renderChannelProvidersList(
   page: PageResult<AiProvider>,
   nowSec: number,
   tr: Translator,
+  defaultModelsByProvider: Record<number, string> = {},
 ): ScreenView {
-  const modeLabel = channel.contentConfig.preferPrivateAi
-    ? tr('ai_mode_private_first')
-    : tr('ai_mode_public_only');
-
   const rows: InlineKeyboardButton[][] = [];
   if (allowPrivateAi) {
-    rows.push([
-      inlineButton(tr('btn_ai_add'), `ai:a:c:${channel.id}`),
-      inlineButton(
-        tr('btn_ai_toggle_prefer', {
-          mode: channel.contentConfig.preferPrivateAi ? 'BYOK' : 'Public',
-        }),
-        `ai:pref:${channel.id}`,
-      ),
-    ]);
+    rows.push([inlineButton(tr('btn_ai_add'), `ai:a:c:${channel.id}`)]);
+    if (page.total > 0) {
+      rows.push([
+        inlineButton(
+          channel.contentConfig.preferPrivateAi
+            ? tr('btn_ai_use_custom')
+            : tr('btn_ai_use_platform'),
+          `ai:pref:${channel.id}`,
+        ),
+      ]);
+    }
+  } else {
+    rows.push([inlineButton(tr('btn_view_plans'), 'bil:plans')]);
   }
 
   for (const p of page.items) {
     const icon = providerStatusIcon(p, nowSec);
-    rows.push([inlineButton(`${icon} [P${p.priority}] ${p.name.slice(0, 26)}`, `ai:v:${p.id}`)]);
+    const modelTag = defaultModelsByProvider[p.id];
+    const suffix = modelTag ? ` · ${modelTag.slice(0, 18)}` : '';
+    rows.push([inlineButton(`${icon} ${p.name.slice(0, 22)}${suffix}`, `ai:v:${p.id}`)]);
   }
 
   const nav = paginationRow(
@@ -121,18 +179,37 @@ export function renderChannelProvidersList(
   rows.push([inlineButton(tr('btn_back'), `ch:v:${channel.id}`)]);
 
   const title = tr('ai_ch_title', { title: channel.title });
-  const summary = tr('ai_list_summary', {
-    total: page.total,
-    page: page.page,
-    totalPages: page.totalPages,
-  });
-  const prefLine = `\n${tr('ai_ch_prefer_private', { mode: modeLabel })}`;
-  const empty = page.items.length === 0 ? `\n\n${tr('ai_ch_empty')}` : '';
-  const lockNotice = !allowPrivateAi ? tr('ai_ch_byok_locked') : '';
+  const modeLine = channel.contentConfig.preferPrivateAi
+    ? tr('ai_ch_using_custom')
+    : tr('ai_ch_using_platform');
+  const intro = allowPrivateAi ? `\n\n${tr('ai_ch_simple_intro')}\n${modeLine}` : '';
+  const empty = allowPrivateAi && page.items.length === 0 ? `\n\n${tr('ai_ch_empty')}` : '';
+  const lockNotice = !allowPrivateAi ? `\n\n${tr('plan_limit_private_ai')}` : '';
 
-  return { text: `${title}\n${summary}${prefLine}${empty}${lockNotice}`, keyboard: rows };
+  return { text: `${title}${intro}${empty}${lockNotice}`, keyboard: rows };
 }
 
+/** Optional manual protocol picker — only shown if user explicitly taps "Choose Protocol Manually". */
+export function renderManualProtocolPicker(
+  scope: 'public' | 'channel',
+  channelId: number | null,
+  tr: Translator,
+): ScreenView {
+  const prefix = scope === 'public' ? 'ai:ap:p' : `ai:ap:c:${channelId}`;
+  const backCb = scope === 'public' ? 'ai:a:p' : `ai:a:c:${channelId}`;
+
+  return {
+    text: tr('ai_preset_prompt'),
+    keyboard: [
+      [inlineButton('OpenAI-compatible (Custom URL)', `${prefix}:co`)],
+      [inlineButton('Anthropic (Claude)', `${prefix}:ca`)],
+      [inlineButton('Google Gemini', `${prefix}:cg`)],
+      [inlineButton(tr('btn_back'), backCb)],
+    ],
+  };
+}
+
+/** Preserved for compatibility with existing callers/tests. */
 export function renderProviderPresetPicker(
   scope: 'public' | 'channel',
   channelId: number | null,
@@ -158,35 +235,38 @@ export function renderProviderPresetPicker(
   return { text: tr('ai_preset_prompt'), keyboard: rows };
 }
 
+/**
+ * Clean, user-friendly Provider Detail screen with 5 obvious primary actions
+ * (Test Connection, Select Default Model, Edit, Enable/Disable, Delete)
+ * and technical options cleanly separated under Advanced Settings.
+ */
 export function renderProviderDetail(
   p: AiProvider,
   modelCount: number,
   nowSec: number,
   tr: Translator,
   banner?: string,
+  defaultModel?: AiModel | null,
 ): ScreenView {
   const status = providerStatusLabel(p, nowSec, tr);
   const apiKey = p.hasApiKey ? tr('src_creds_set') : tr('src_creds_none');
   const latency = p.lastLatencyMs !== null ? `${p.lastLatencyMs} ms` : '—';
-  const scopeLabel = p.scope === 'public' ? 'Public' : `Channel #${p.channelId}`;
+  const defaultModelLabel = defaultModel?.modelId ?? tr('ai_no_model_yet');
 
   let body = tr(
-    'ai_detail_body',
+    'ai_simple_detail_body',
     {
       name: p.name,
-      adapter: p.adapter,
-      scope: scopeLabel,
-      priority: p.priority,
-      baseUrl: p.baseUrl,
       status,
+      defaultModel: defaultModelLabel,
+      baseUrl: p.baseUrl,
       apiKey,
-      modelCount,
       latency,
     },
     ['status', 'apiKey'],
   );
 
-  if (p.lastError) {
+  if (!banner && p.lastError) {
     body += tr('ai_error_box', { count: p.consecutiveFailures, error: p.lastError });
   }
   const text = banner ? `${banner}\n\n${body}` : body;
@@ -197,27 +277,73 @@ export function renderProviderDetail(
   const backCb = p.scope === 'public' ? 'ai:pl:1' : `ai:cl:${p.channelId}:1`;
 
   const rows: InlineKeyboardButton[][] = [
-    [inlineButton(tr('btn_ai_browse_models'), `ai:br:${p.id}:1`)],
+    [
+      inlineButton(tr('btn_ai_test_conn'), `ai:test:${p.id}`),
+      inlineButton(tr('btn_ai_select_default'), `ai:br:${p.id}:1`),
+    ],
+    [inlineButton(tr('btn_ai_edit_menu'), `ai:ed:${p.id}`), toggleBtn],
+    [
+      inlineButton(tr('btn_ai_advanced_menu'), `ai:adv:${p.id}`),
+      inlineButton(tr('btn_ai_delete'), `ai:d:${p.id}`),
+    ],
+    [inlineButton(tr('btn_back'), backCb)],
+  ];
+
+  // If no models yet, keep manual entry directly reachable on error/fallback
+  if (modelCount === 0 && banner) {
+    rows.splice(1, 0, [inlineButton(tr('btn_ai_manual_model'), `ai:ma:${p.id}`)]);
+  }
+
+  return { text, keyboard: rows };
+}
+
+export function renderProviderEditMenu(p: AiProvider, tr: Translator): ScreenView {
+  const apiKey = p.hasApiKey ? tr('src_creds_set') : tr('src_creds_none');
+  const title = tr('ai_edit_menu_title', { name: p.name });
+  const body = tr('ai_edit_menu_body', { baseUrl: p.baseUrl, apiKey }, ['apiKey']);
+  return {
+    text: `${title}\n\n${body}`,
+    keyboard: [
+      [inlineButton(tr('btn_ai_rename'), `ai:rn:${p.id}`)],
+      [
+        inlineButton(tr('btn_ai_edit_baseurl'), `ai:bu:${p.id}`),
+        inlineButton(tr('btn_ai_edit_key'), `ai:ak:${p.id}`),
+      ],
+      [inlineButton(tr('btn_back'), `ai:v:${p.id}`)],
+    ],
+  };
+}
+
+export function renderProviderAdvancedMenu(
+  p: AiProvider,
+  modelCount: number,
+  tr: Translator,
+): ScreenView {
+  const title = tr('ai_advanced_title', { name: p.name });
+  const body = tr('ai_advanced_body', {
+    adapter: formatAdapterLabel(p.adapter),
+    priority: p.priority,
+    modelCount,
+  });
+
+  const rows: InlineKeyboardButton[][] = [
+    [
+      inlineButton(
+        tr('btn_ai_change_protocol', { adapter: formatAdapterLabel(p.adapter) }),
+        `ai:adp:${p.id}`,
+      ),
+      inlineButton(tr('btn_ai_priority', { priority: p.priority }), `ai:pr:${p.id}`),
+    ],
     [
       inlineButton(tr('btn_ai_enabled_models', { count: modelCount }), `ai:ml:${p.id}:1`),
       inlineButton(tr('btn_ai_manual_model'), `ai:ma:${p.id}`),
     ],
-    [toggleBtn, inlineButton(tr('btn_ai_priority', { priority: p.priority }), `ai:pr:${p.id}`)],
-    [
-      inlineButton(tr('btn_ai_edit_baseurl'), `ai:bu:${p.id}`),
-      inlineButton(tr('btn_ai_edit_key'), `ai:ak:${p.id}`),
-    ],
   ];
-
-  const utilRow: InlineKeyboardButton[] = [];
   if (p.consecutiveFailures > 0 || p.circuitOpenUntil !== null) {
-    utilRow.push(inlineButton(tr('btn_ai_reset_circuit'), `ai:rc:${p.id}`));
+    rows.push([inlineButton(tr('btn_ai_reset_circuit'), `ai:rc:${p.id}`)]);
   }
-  utilRow.push(inlineButton(tr('btn_ai_delete'), `ai:d:${p.id}`));
-  rows.push(utilRow);
-  rows.push([inlineButton(tr('btn_back'), backCb)]);
-
-  return { text, keyboard: rows };
+  rows.push([inlineButton(tr('btn_back'), `ai:v:${p.id}`)]);
+  return { text: `${title}\n\n${body}`, keyboard: rows };
 }
 
 /**
@@ -259,8 +385,9 @@ export function renderModelExplorer(
 
   // Dynamic family quick-filter chips (max 2 rows of 3–4 chips)
   if (res.families.length > 0) {
+    const allLabel = tr('btn_filter_all');
     const chips: InlineKeyboardButton[] = [
-      inlineButton(res.family === null ? '• All •' : 'All', `ai:bf:${pid}:all`),
+      inlineButton(res.family === null ? `• ${allLabel} •` : allLabel, `ai:bf:${pid}:all`),
       ...res.families.map((fam, idx) =>
         inlineButton(
           res.family === fam.key ? `• ${fam.label} •` : `${fam.label} (${fam.count})`,
@@ -320,10 +447,7 @@ export function renderEnabledModelsList(
   for (const m of page.items) {
     const health = m.consecutiveFailures > 0 ? '⚠️' : '🟢';
     rows.push([
-      inlineButton(
-        `${health} ${roleIcon(m.role)} ${m.modelId.slice(0, 30)} [P${m.priority}]`,
-        `ai:mv:${m.id}`,
-      ),
+      inlineButton(`${health} ${roleIcon(m.role)} ${m.modelId.slice(0, 32)}`, `ai:mv:${m.id}`),
     ]);
   }
 
@@ -358,7 +482,7 @@ export function renderModelDetail(
     displayName: model.displayName,
     modelId: model.modelId,
     provider: provider.name,
-    adapter: provider.adapter,
+    adapter: formatAdapterLabel(provider.adapter),
     role: model.role,
     priority: model.priority,
     ctx: formatCtx(model.contextWindow),
@@ -385,7 +509,10 @@ export function renderModelDetail(
   return {
     text: body,
     keyboard: [
-      [inlineButton(tr('btn_ai_test_model'), `ai:mt:${model.id}`)],
+      [
+        inlineButton(tr('btn_ai_test_model'), `ai:mt:${model.id}`),
+        inlineButton(tr('btn_ai_set_default_model'), `ai:mdset:${model.id}`),
+      ],
       [
         inlineButton(tr('btn_ai_model_role', { role: model.role }), `ai:mr:${model.id}`),
         inlineButton(
@@ -436,7 +563,7 @@ export function renderAiHealthReport(report: AiHealthReport, tr: Translator): Sc
               ? '🔴'
               : '⏸️';
       const lat = p.lastLatencyMs !== null ? `${p.lastLatencyMs}ms` : '—';
-      return `${icon} <b>${escapeHtml(p.name)}</b> (<code>${p.adapter}</code>) · ${activeModels} models · ${lat}`;
+      return `${icon} <b>${escapeHtml(p.name)}</b> (<code>${formatAdapterLabel(p.adapter)}</code>) · ${activeModels} models · ${lat}`;
     });
     provBlock = `${tr('ai_health_providers_hdr')}\n${lines.join('\n')}`;
   }

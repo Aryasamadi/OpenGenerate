@@ -1,14 +1,16 @@
 import type { Message } from '@grammyjs/types';
 import type { Translator } from '../i18n/index.js';
+import type { KvStore } from '../ports.js';
 import { DomainError } from '../services/errors.js';
-import type { PipelineService } from '../services/pipeline.js';
+import type { ChannelDiagnosticResult, PipelineService } from '../services/pipeline.js';
 import type { User } from '../storage/repositories.js';
+import type { BotApi } from '../telegram/api.js';
 import type { DialogState, DialogStore } from './dialog.js';
 import type { ScreenView } from './panel.js';
 import {
   decodePostFilter,
+  renderChannelDiagnostic,
   renderChannelPostsList,
-  renderEndToEndTestResult,
   renderPostDetail,
 } from './screens/pipeline-screens.js';
 import { renderPrompt } from './screens/user-screens.js';
@@ -16,10 +18,27 @@ import { renderPrompt } from './screens/user-screens.js';
 export interface PipelineHandlerDeps {
   dialogs: DialogStore;
   pipeline: PipelineService;
+  api?: BotApi;
+  kv?: KvStore;
 }
+
+const DIAG_CACHE_TTL = 600;
 
 export class PipelineBotHandlers {
   constructor(private readonly deps: PipelineHandlerDeps) {}
+
+  private diagCacheKey(userId: number, channelId: number): string {
+    return `diag_last:${userId}:${channelId}`;
+  }
+
+  private async sendTyping(chatId: number): Promise<void> {
+    if (!this.deps.api) return;
+    try {
+      await this.deps.api.call('sendChatAction', { chat_id: chatId, action: 'typing' });
+    } catch {
+      // ignore in mocked/test environments
+    }
+  }
 
   async handleCallback(
     user: User,
@@ -42,19 +61,102 @@ export class PipelineBotHandlers {
         const res = await this.deps.pipeline.listChannelPosts(user.id, channelId, 'pending', 1);
         return {
           view: renderChannelPostsList(res.channel, 'pending', res.page, res.counts, tr),
-          toast: tr('pip_process_done_toast', {
-            processed: summary.processed,
-            pending: summary.pendingReview,
-            scheduled: summary.scheduled,
-            rejected: summary.rejected,
-          }),
+          toast:
+            summary.errors > 0
+              ? tr('pip_process_done_with_err', {
+                  processed: summary.processed,
+                  pending: summary.pendingReview,
+                  scheduled: summary.scheduled,
+                  rejected: summary.rejected,
+                  errors: summary.errors,
+                })
+              : tr('pip_process_done_toast', {
+                  processed: summary.processed,
+                  pending: summary.pendingReview,
+                  scheduled: summary.scheduled,
+                  rejected: summary.rejected,
+                }),
+          alert: summary.errors > 0,
         };
       }
 
       case 'e2e': {
         const channelId = parsePosInt(parts[2], 0);
-        const res = await this.deps.pipeline.runEndToEndTest(user.id, channelId);
-        return { view: renderEndToEndTestResult(res, tr) };
+        await this.sendTyping(user.id);
+        const res = await this.deps.pipeline.runChannelDiagnostic(user.id, channelId, {
+          sendTestPost: false,
+        });
+        await this.deps.kv?.set(this.diagCacheKey(user.id, channelId), res, DIAG_CACHE_TTL);
+        return { view: renderChannelDiagnostic(res, tr, { showTech: false }) };
+      }
+
+      case 'e2es': {
+        const channelId = parsePosInt(parts[2], 0);
+        await this.sendTyping(user.id);
+        const res = await this.deps.pipeline.runChannelDiagnostic(user.id, channelId, {
+          sendTestPost: true,
+        });
+        await this.deps.kv?.set(this.diagCacheKey(user.id, channelId), res, DIAG_CACHE_TTL);
+        const banner =
+          res.testMessageId !== null
+            ? tr('diag_live_sent_ok', { msgId: res.testMessageId })
+            : undefined;
+        return { view: renderChannelDiagnostic(res, tr, { showTech: false, banner }) };
+      }
+
+      case 'e2et': {
+        const channelId = parsePosInt(parts[2], 0);
+        const showTech = parts[3] === '1';
+        let cached =
+          (await this.deps.kv?.get<ChannelDiagnosticResult>(
+            this.diagCacheKey(user.id, channelId),
+          )) ?? null;
+        if (!cached) {
+          cached = await this.deps.pipeline.runChannelDiagnostic(user.id, channelId, {
+            sendTestPost: false,
+          });
+          await this.deps.kv?.set(this.diagCacheKey(user.id, channelId), cached, DIAG_CACHE_TTL);
+        }
+        return { view: renderChannelDiagnostic(cached, tr, { showTech }) };
+      }
+
+      case 'e2ed': {
+        const channelId = parsePosInt(parts[2], 0);
+        const msgId = parsePosInt(parts[3], 0);
+        const deleted = await this.deps.pipeline.deleteDiagnosticTestPost(
+          user.id,
+          channelId,
+          msgId,
+        );
+        const cached =
+          (await this.deps.kv?.get<ChannelDiagnosticResult>(
+            this.diagCacheKey(user.id, channelId),
+          )) ?? null;
+        if (cached) {
+          const updated: ChannelDiagnosticResult = deleted
+            ? { ...cached, testMessageId: null, testPostUrl: null }
+            : cached;
+          await this.deps.kv?.set(this.diagCacheKey(user.id, channelId), updated, DIAG_CACHE_TTL);
+          return {
+            view: renderChannelDiagnostic(updated, tr, {
+              showTech: false,
+              banner: deleted ? tr('diag_live_deleted_ok') : tr('diag_live_delete_fail'),
+            }),
+            toast: deleted ? tr('diag_live_deleted_ok') : tr('diag_live_delete_fail'),
+            alert: !deleted,
+          };
+        }
+        const fresh = await this.deps.pipeline.runChannelDiagnostic(user.id, channelId, {
+          sendTestPost: false,
+        });
+        return {
+          view: renderChannelDiagnostic(fresh, tr, {
+            showTech: false,
+            banner: deleted ? tr('diag_live_deleted_ok') : tr('diag_live_delete_fail'),
+          }),
+          toast: deleted ? tr('diag_live_deleted_ok') : tr('diag_live_delete_fail'),
+          alert: !deleted,
+        };
       }
 
       case 'v': {

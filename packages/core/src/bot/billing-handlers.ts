@@ -8,6 +8,7 @@ import type { EvaluatedPromo, PromoService } from '../services/promos.js';
 import type { ReferralService } from '../services/referrals.js';
 import type { UiTextService } from '../services/ui-texts.js';
 import type { WalletService } from '../services/wallet.js';
+import type { Plan } from '../storage/phase2-repositories.js';
 import type { User, UserRepository } from '../storage/repositories.js';
 import type { BotApi } from '../telegram/api.js';
 import type { DialogState, DialogStore } from './dialog.js';
@@ -289,7 +290,14 @@ export class BillingBotHandlers {
         };
       }
 
-      // --- Plans ---
+      // --- Plans & Free Plan Configuration ---
+      case 'fp': {
+        const freePlan = await this.deps.plans.getFreePlan();
+        if (!freePlan) {
+          throw new DomainError('NOT_FOUND', 'Free plan not found.');
+        }
+        return { view: renderAdminPlanDetail(freePlan, locale, tr) };
+      }
       case 'pl': {
         const list = await this.deps.plans.listAllPlans(admin.id);
         return { view: renderAdminPlansList(list, locale, tr) };
@@ -308,6 +316,39 @@ export class BillingBotHandlers {
         await this.deps.plans.getPlan(id);
         await this.deps.dialogs.set(admin.id, { kind: 'admin_plan_edit', planId: id });
         return { view: renderPrompt(tr('admin_plan_prompt_price', { id }), tr, `adm:pv:${id}`) };
+      }
+      case 'pf': {
+        const id = parsePosInt(parts[2], 0);
+        const field = decodePlanNumericField(parts[3]);
+        if (!field) throw new DomainError('VALIDATION', 'Unknown plan field.');
+        const plan = await this.deps.plans.getPlan(id);
+        await this.deps.dialogs.set(admin.id, { kind: 'admin_plan_field', planId: id, field });
+        const meta = planFieldMeta(plan, field, tr);
+        return {
+          view: renderPrompt(
+            tr('admin_plan_field_prompt', {
+              field: meta.label,
+              planName: planDisplayName(plan, locale),
+              current: meta.current,
+            }),
+            tr,
+            `adm:pv:${id}`,
+          ),
+        };
+      }
+      case 'pft': {
+        const id = parsePosInt(parts[2], 0);
+        const toggle = parts[3];
+        const cur = await this.deps.plans.getPlan(id);
+        const patch =
+          toggle === 'pai'
+            ? { allowPrivateAi: !cur.allowPrivateAi }
+            : toggle === 'qa'
+              ? { allowDiscussionQa: !cur.allowDiscussionQa }
+              : null;
+        if (!patch) throw new DomainError('VALIDATION', 'Unknown plan feature toggle.');
+        const updated = await this.deps.plans.updatePlan(admin.id, id, patch);
+        return { view: renderAdminPlanDetail(updated, locale, tr), toast: tr('admin_plan_saved') };
       }
       case 'pt': {
         const id = parsePosInt(parts[2], 0);
@@ -535,6 +576,15 @@ export class BillingBotHandlers {
         return renderAdminPlanDetail(updated, locale, tr);
       }
 
+      case 'admin_plan_field': {
+        const value = parseNonNegInt(text, dialog.field);
+        const updated = await this.deps.plans.updatePlan(user.id, dialog.planId, {
+          [dialog.field]: value,
+        });
+        await this.deps.dialogs.clear(user.id);
+        return renderAdminPlanDetail(updated, locale, tr);
+      }
+
       case 'admin_promo_create': {
         const segs = text.split('|').map((s) => s.trim());
         if (segs.length < 5) {
@@ -681,4 +731,52 @@ function parseNonNegInt(raw: string, label: string): number {
 
 function stripHtml(s: string): string {
   return s.replace(/<[^>]+>/g, '');
+}
+
+type PlanNumericField =
+  | 'durationDays'
+  | 'maxChannels'
+  | 'maxSourcesPerChannel'
+  | 'dailyPosts'
+  | 'dailyAiRequests'
+  | 'priceStars';
+
+function decodePlanNumericField(code: string | undefined): PlanNumericField | null {
+  switch (code) {
+    case 'dur':
+      return 'durationDays';
+    case 'ch':
+      return 'maxChannels';
+    case 'src':
+      return 'maxSourcesPerChannel';
+    case 'pub':
+      return 'dailyPosts';
+    case 'ai':
+      return 'dailyAiRequests';
+    case 'prc':
+      return 'priceStars';
+    default:
+      return null;
+  }
+}
+
+function planFieldMeta(
+  plan: Plan,
+  field: PlanNumericField,
+  tr: Translator,
+): { label: string; current: number } {
+  switch (field) {
+    case 'durationDays':
+      return { label: tr('pf_label_duration'), current: plan.durationDays };
+    case 'maxChannels':
+      return { label: tr('pf_label_channels'), current: plan.maxChannels };
+    case 'maxSourcesPerChannel':
+      return { label: tr('pf_label_sources'), current: plan.maxSourcesPerChannel };
+    case 'dailyPosts':
+      return { label: tr('pf_label_posts'), current: plan.dailyPosts };
+    case 'dailyAiRequests':
+      return { label: tr('pf_label_ai'), current: plan.dailyAiRequests };
+    case 'priceStars':
+      return { label: tr('pf_label_price'), current: plan.priceStars };
+  }
 }

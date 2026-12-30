@@ -24,6 +24,8 @@ export {
   type AiProviderScope,
   type AiUsageStatus,
   defaultBaseUrlForAdapter,
+  deriveProviderNameFromUrl,
+  detectAdapterFromBaseUrl,
   extractJsonFromAiOutput,
   getPresetByCode,
   type RemoteModelInfo,
@@ -200,9 +202,18 @@ export {
   type AiExecutionResult,
   type AiHealthReport,
   type AiModelTestResult,
+  type AiProviderConnectionTestResult,
   AiService,
+  type ChannelAiReadiness,
   type CreateAiProviderInput,
+  type ProviderConnectionFailureCode,
 } from './services/ai.js';
+export {
+  ArticleLinkService,
+  type PaginatedArticle,
+  paginateArticleHtml,
+  type ResolveArticleResult,
+} from './services/articles.js';
 export {
   BillingService,
   type ManualReceiptsConfig,
@@ -234,12 +245,20 @@ export {
   type SystemHealthReport,
 } from './services/ops.js';
 export {
+  type ChannelDiagnosticResult,
+  type DiagnosticFailureCode,
+  type DiagnosticStageKey,
+  type DiagnosticStageResult,
   type EndToEndTestResult,
   PipelineService,
   type ProcessItemResult,
   type PublishPostResult,
 } from './services/pipeline.js';
-export { PlanService, type UserEntitlements } from './services/plans.js';
+export {
+  type InitializePanelResult,
+  PlanService,
+  type UserEntitlements,
+} from './services/plans.js';
 export {
   type GlobalAutomationSetting,
   PlatformSettingsService,
@@ -279,6 +298,13 @@ export {
 export { extractPlaceholders, type UiTextEntry, UiTextService } from './services/ui-texts.js';
 export { UserManagementService } from './services/user-management.js';
 export { WalletService } from './services/wallet.js';
+export {
+  type ArticleLink,
+  ArticleLinkRepository,
+  buildTelegramPostUrl,
+  generateOpaqueArticleToken,
+  type UpsertArticleLinkInput,
+} from './storage/article-links-repository.js';
 export {
   createIndexSql,
   createTableSql,

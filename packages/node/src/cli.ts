@@ -315,6 +315,7 @@ async function cmdStart(): Promise<void> {
 
   const me = await api.call('getMe');
   logger.info('bot.authenticated', { id: me.id, username: me.username, mode: config.runMode });
+  await app.registerBotCommands();
 
   const http = await startHttpServer({
     host: config.host,

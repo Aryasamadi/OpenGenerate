@@ -13,17 +13,17 @@ export const en = {
   home_title: '✈️ <b>OpenGenerate</b>',
   home_greeting: 'Hello, {name}.',
   home_subtitle:
-    'Manage your Telegram channels, content sources, AI workflows, and publishing schedules from one place.',
+    'Manage your Telegram channels, content sources, and automatic publishing from one place.',
   home_role_admin: '🛡️ Role: <b>Super Administrator</b>',
-  home_role_channel_admin: '📢 Role: <b>Channel Administrator</b>',
+  home_role_channel_admin: '📢 Panel: <b>Ready</b>',
   home_role_user: '👤 Account: <b>Standard</b>',
 
   // Common buttons
   btn_channels: '📢 My Channels',
-  btn_subscription: '⭐ Plans & Wallet',
+  btn_subscription: '⭐ Subscription & Plans',
   btn_support: '💬 Support',
-  btn_account: '👤 My Account',
-  btn_settings: '⚙️ Language & Settings',
+  btn_account: '👤 Profile',
+  btn_settings: '🌐 Language',
   btn_help: '❓ Help',
   btn_admin: '🛡️ Super Admin',
   btn_back_home: '⬅️ Main Menu',
@@ -34,33 +34,31 @@ export const en = {
   btn_prev: '◀️ Prev',
   btn_next: 'Next ▶️',
 
-  // Account
-  account_title: '👤 <b>My Account</b>',
+  // Account / Profile
+  account_title: '👤 <b>Profile</b>',
   account_body: 'ID: <code>{id}</code>\nRole: <b>{role}</b>\nLanguage: <b>{locale}</b>',
   role_user: 'User',
-  role_channel_admin: 'Channel Administrator',
+  role_channel_admin: 'Channel Admin',
   role_super_admin: 'Super Administrator',
 
-  // Settings
-  settings_title: '⚙️ <b>Settings</b>',
-  settings_body: 'Current language: <b>{locale}</b>\n\nSelect a language below:',
+  // Language
+  settings_title: '🌐 <b>Language</b>',
+  settings_body: 'Current language: <b>{locale}</b>\n\nChoose your preferred language:',
 
   // Help
-  help_title: '❓ <b>Help & Commands</b>',
+  help_title: '❓ <b>Help &amp; Commands</b>',
   help_body:
-    '<b>Commands</b>\n' +
-    '• /start — Open main menu\n' +
-    '• /menu — Refresh the control panel\n' +
-    '• /support — Open support requests\n' +
+    '<b>Quick Commands</b>\n' +
+    '• /start — Main menu\n' +
+    '• /create — Create or open your channel panel\n' +
+    '• /channels — Manage your channels\n' +
+    '• /subscribe — View plans, quotas, wallet &amp; referrals\n' +
+    '• /profile — Your account details\n' +
+    '• /lang — Change interface language\n' +
+    '• /support — Contact support\n' +
+    '• /paysupport — Billing &amp; payment help\n' +
     '• /cancel — Cancel current input\n' +
-    '• /help — Show this help\n\n' +
-    'Navigation edits this message in place so your chat stays clean.',
-
-  // Placeholders for upcoming phases
-  coming_soon_channels:
-    '📢 <b>My Channels</b>\n\nChannel registration, permission verification, content sources, and publishing workflows arrive in Phase 3.',
-  coming_soon_subscription:
-    '⭐ <b>Plans & Wallet</b>\n\nSubscription plans, Telegram Stars checkout, promo codes, referrals, and wallet ledger arrive in Phase 2.',
+    '• /help — Show this guide',
 
   // Mandatory membership gate
   mship_gate_title: '🔔 <b>Channel Membership Required</b>',
@@ -856,6 +854,179 @@ export const en = {
   validation_error: '⚠️ {error}\n\nPlease try again or tap Cancel.',
   unknown_action: 'This button is no longer active. Returning to the main menu.',
   internal_error: 'Something went wrong. Please try again in a moment.',
+
+  // Welcome & Create Panel Onboarding
+  welcome_panel_title: '👋 <b>Welcome to OpenGenerate</b>',
+  welcome_panel_body:
+    'Hello, {name}!\n\nPublish AI-curated posts to your Telegram channels automatically — set up your first channel in under a minute.',
+  btn_create_panel: '🚀 Create Panel',
+  panel_created_toast: '✅ Your panel is ready!',
+  panel_created_free_toast: '✅ Your panel is ready! Free plan activated.',
+  panel_created_no_free_note:
+    '✅ Your panel is ready. Send /subscribe to activate a subscription plan.',
+  home_commands_hint: 'Quick commands: /subscribe · /profile · /lang · /support · /help',
+
+  // Contextual Plan Restriction Prompt (only shown when limit is reached)
+  plan_limit_reached_title: '⭐ <b>Plan Limit Reached</b>',
+  plan_limit_reached_body:
+    'You have reached the limit of your current plan.\n\n{reason}\n\nUpgrade your subscription to access additional capacity. Send /subscribe to view available plans.',
+  btn_view_plans: '⭐ View Plans',
+  plan_limit_channels: 'Your current plan allows up to {limit} channel(s).',
+  plan_limit_sources: 'Your current plan allows up to {limit} source(s) per channel.',
+  plan_limit_ai: 'You have reached your daily AI request limit ({used}/{limit}).',
+  plan_limit_posts: 'You have reached your daily publication limit ({used}/{limit}).',
+  plan_limit_private_ai: 'Connecting your own AI provider is not included in your current plan.',
+  plan_limit_qa: 'Discussion group AI Q&amp;A is not included in your current plan.',
+  plan_limit_no_active: 'You do not currently have an active plan.',
+
+  // Article Deep-Link Reader
+  btn_article_back_channel: '↩️ Back to channel',
+  article_page_indicator: 'Page {page}/{total}',
+  article_private_note: 'This button opens the post only for members of this private channel.',
+  article_unknown_note: 'If you are a member of this channel, this button opens the original post.',
+  article_invalid: '⚠️ This article link is invalid or malformed.',
+  article_expired: '⏳ This article link has expired and is no longer available.',
+  article_unavailable: '📭 This article is no longer available or has been removed.',
+  article_private_denied:
+    '🔒 This article belongs to a private channel. Join the channel first to read its full content.',
+
+  // Simplified Channel Navigation & Settings Hub
+  btn_ch_settings_hub: '⚙️ Channel Settings',
+  btn_ch_ownership_hub: '🔑 Transfer & Recovery',
+  ch_ownership_title: '🔑 <b>Channel Transfer &amp; Recovery</b>',
+  ch_ownership_body:
+    'Use a one-time transfer token to claim ownership of a channel, or recover a channel you created in Telegram.',
+  ch_settings_hub_title: '⚙️ <b>Settings — {title}</b>',
+  ch_settings_hub_body: 'Choose a section below to configure your channel:',
+  btn_ch_continue_reading: '📖 Continue Reading Button: {state}',
+  ch_archive_confirm_title: '⚠️ <b>Archive Channel?</b>',
+  ch_archive_confirm_body:
+    'Are you sure you want to archive <b>{title}</b>? Automated publishing for this channel will stop.',
+  btn_ch_archive_confirm: '🗑️ Yes, Archive Channel',
+  ch_private_label: 'Private',
+  ch_off_label: 'OFF',
+  ticket_sender_admin: '🛡️ <b>Support</b>',
+  ticket_sender_user: '👤 <b>You</b>',
+  admin_wallet_line: '• Wallet: <code>{balance} ⭐</code>',
+  btn_ch_full_test: '🧪 Run Full Test',
+
+  // Simplified AI Provider Setup & Management
+  ai_direct_baseurl_prompt:
+    '🤖 <b>Connect AI Provider (Step 1/2)</b>\n\nSend the <b>Base URL</b> of your AI API (for example:\n<code>https://api.openai.com/v1</code> or <code>https://openrouter.ai/api/v1</code>).\n\n<i>Provider name and API format are detected automatically. You can also send <code>Name | https://...</code>.</i>',
+  btn_ai_other_protocol: '⚙️ Choose Protocol Manually (Anthropic / Gemini)',
+  ai_direct_apikey_prompt:
+    '🔑 <b>Connect AI Provider (Step 2/2)</b>\nProvider: <b>{name}</b>\nURL: <code>{baseUrl}</code>\n\nSend your <b>API Key</b> now.\n<i>Your message will be deleted immediately and stored encrypted. Send <code>none</code> only if your endpoint needs no key.</i>',
+  btn_ai_test_conn: '🧪 Test Connection',
+  btn_ai_select_default: '🎯 Select Default Model',
+  btn_ai_edit_menu: '✏️ Edit',
+  btn_ai_advanced_menu: '⚙️ Advanced Settings',
+  btn_ai_rename: '✏️ Rename',
+  btn_ai_change_protocol: '🔌 Protocol: {adapter}',
+  btn_ai_set_default_model: '⭐ Set as Default Model',
+  ai_default_model_set: '✅ Default model set to {model}.',
+  ai_edit_menu_title: '✏️ <b>Edit Provider — {name}</b>',
+  ai_edit_menu_body: 'URL: <code>{baseUrl}</code>\nAPI Key: {apiKey}',
+  ai_rename_prompt: '✏️ Send a new display name for <b>{name}</b>:',
+  ai_renamed_ok: '✅ Provider name updated.',
+  ai_advanced_title: '⚙️ <b>Advanced Settings — {name}</b>',
+  ai_advanced_body:
+    '• Protocol: <code>{adapter}</code>\n• Priority: <code>{priority}</code>\n• Enabled Models: <code>{modelCount}</code>',
+  ai_simple_detail_body:
+    '🤖 <b>{name}</b>\n\n• Status: {status}\n• Default Model: <code>{defaultModel}</code>\n• Base URL: <code>{baseUrl}</code>\n• API Key: {apiKey}\n• Latency: <code>{latency}</code>',
+  ai_no_model_yet: 'Not selected yet',
+  ai_conn_ok_full:
+    '✅ <b>Connection Successful!</b> ({latencyMs}ms)\nModel <code>{model}</code> responded cleanly.',
+  ai_conn_ok_pick_model:
+    '✅ <b>Connected!</b> ({latencyMs}ms · {count} models found)\nSelect a default model below to finish setup.',
+  ai_conn_fail_key:
+    '❌ <b>Invalid API Key</b>\nThe provider rejected your key (401/403). Update your API key and test again.',
+  ai_conn_fail_network:
+    '❌ <b>Connection Failed</b>\nCould not reach the provider URL. Check the Base URL and try again.',
+  ai_conn_fail_endpoint:
+    '❌ <b>Invalid Endpoint (404)</b>\nThe Base URL or API format does not match this provider.',
+  ai_conn_fail_model:
+    '❌ <b>Unsupported Model</b>\nThe selected model (<code>{model}</code>) is not supported by this provider. Choose another model.',
+  ai_conn_fail_rate:
+    '⚠️ <b>Rate Limit / Quota Exceeded (429)</b>\nThe provider rejected the request due to rate limits or insufficient credit.',
+  ai_conn_fail_response:
+    '⚠️ <b>Invalid AI Response</b>\nThe provider returned an unexpected or empty response.',
+  ai_conn_fail_generic: '❌ <b>AI Request Failed</b>\n{error}',
+  ai_protocol_switched: '✅ API protocol updated to {adapter}.',
+  ai_ch_simple_intro:
+    'Connect your own AI provider (OpenAI-compatible, Anthropic, or Gemini) for this channel, or use the platform default.',
+  ai_ch_using_custom: 'Active mode: <b>Custom Channel AI</b>',
+  ai_ch_using_platform: 'Active mode: <b>Platform Default AI</b>',
+  btn_ai_use_custom: '🔀 Mode: Custom AI First',
+  btn_ai_use_platform: '🔀 Mode: Platform AI Only',
+
+  // 5-Stage Channel & AI Diagnostic Screen
+  diag_title: '🧪 <b>Channel &amp; AI Diagnostic — {title}</b>',
+  diag_verdict_ok:
+    '✅ <b>Everything is ready!</b> Your AI connection, formatting, and channel permissions passed.',
+  diag_verdict_fail: '⚠️ <b>Issue detected</b> — check the failed step(s) below:',
+  diag_stage_perms: 'Channel &amp; Bot Permissions',
+  diag_stage_ai_conn: 'AI Provider &amp; Model',
+  diag_stage_extract: 'Content Extraction',
+  diag_stage_ai_gen: 'AI Generation',
+  diag_stage_format: 'Telegram Formatting',
+  diag_stage_publish: 'Live Channel Delivery',
+  diag_err_incorrect_channel_config:
+    'Channel cannot be reached — verify the channel still exists and re-register if needed.',
+  diag_err_missing_bot_permissions:
+    'Bot is not an administrator in this channel. Add the bot as admin first.',
+  diag_err_missing_publish_permissions: 'Bot lacks the "Post Messages" permission in this channel.',
+  diag_err_channel_paused: 'Channel is currently paused (permissions are OK).',
+  diag_err_no_ai_provider: 'No active AI provider is configured. Connect an AI provider first.',
+  diag_err_no_ai_model: 'An AI provider is connected, but no default model is selected yet.',
+  diag_err_provider_circuit_open:
+    'AI provider is temporarily paused after repeated failures. Check API key or reset in Advanced Settings.',
+  diag_err_provider_connection_failed:
+    'Could not connect to the AI provider URL (network error or timeout).',
+  diag_err_invalid_api_key: 'Invalid AI API key (401/403). Update the key in AI settings.',
+  diag_err_unsupported_model:
+    'The selected AI model is unsupported or unavailable on this provider.',
+  diag_err_ai_rate_limited: 'AI provider rate limit or billing quota reached (429).',
+  diag_err_invalid_ai_response: 'AI returned an invalid or malformed response.',
+  diag_err_ai_request_failed:
+    'AI request failed. Check technical details for the exact provider error.',
+  diag_err_content_extraction_failed:
+    'Content source could not be fetched or parsed (tested AI using fallback sample).',
+  diag_err_formatting_error: 'Generated post could not be formatted safely for Telegram.',
+  diag_err_telegram_api_error: 'Telegram API rejected the test message.',
+  diag_sample_synthetic_note: 'No content source added yet — tested with a built-in sample post.',
+  diag_tech_hdr: '\n\n<b>🔎 Technical Details</b>\n',
+  diag_live_sent_ok: '🚀 <b>Test post published to channel!</b> (Message #{msgId})',
+  diag_live_deleted_ok: '🗑️ Test post deleted from channel.',
+  diag_live_delete_fail: '⚠️ Could not delete test post (bot may lack Delete Messages permission).',
+  btn_diag_send_live: '🚀 Send Test Post to Channel',
+  btn_diag_open_post: '↗️ Open Test Post',
+  btn_diag_delete_post: '🗑️ Delete Test Post',
+  btn_diag_show_tech: '🔎 Technical Details',
+  btn_diag_hide_tech: '🙈 Hide Details',
+  pip_process_done_with_err:
+    '⚡ Processed {processed} ({pending} review, {scheduled} scheduled, {rejected} filtered, {errors} failed).',
+
+  // Super Admin Interactive Plan & Free Plan Controls
+  btn_admin_free_plan: '🎁 Free Plan Settings',
+  admin_plan_status_line: '• Status: {status}\n• Duration: <code>{duration}</code>',
+  admin_plan_unlimited_days: 'Unlimited (0 days)',
+  admin_plan_days_val: '{days} days',
+  btn_pf_duration: '⏱️ Duration: {val}',
+  btn_pf_channels: '📢 Max Channels: {val}',
+  btn_pf_sources: '📡 Sources/Ch: {val}',
+  btn_pf_posts: '📝 Daily Posts: {val}',
+  btn_pf_ai: '🤖 Daily AI: {val}',
+  btn_pf_price: '⭐ Price: {val}',
+  btn_pf_private_ai: '🔑 Private AI: {state}',
+  btn_pf_qa: '💬 Group Q&A: {state}',
+  admin_plan_field_prompt:
+    '✏️ <b>Edit {field}</b> for <b>{planName}</b>\nCurrent value: <code>{current}</code>\n\nSend a non-negative whole number (send <code>0</code> for unlimited duration):',
+  pf_label_duration: 'Duration (days)',
+  pf_label_channels: 'Max Channels',
+  pf_label_sources: 'Max Sources per Channel',
+  pf_label_posts: 'Max Daily Publications',
+  pf_label_ai: 'Max Daily AI Requests',
+  pf_label_price: 'Price (Telegram Stars)',
 } as const;
 
 export type MessageKey = keyof typeof en;

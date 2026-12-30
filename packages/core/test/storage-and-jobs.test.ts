@@ -65,7 +65,7 @@ describe('schema, DDL & placeholders', () => {
     const users = new UserRepository(db, fakeClock(100));
     await users.upsertFromTelegram({ id: 7, firstName: 'Existing' });
 
-    // Upgrade to latest migrations (applies 0002 through 0009)
+    // Upgrade to latest migrations (applies 0002 through 0010)
     const upgrade = await migrate(db, 200);
     expect(upgrade.applied).toEqual([
       '0002_phase1_identity_support_i18n',
@@ -76,6 +76,7 @@ describe('schema, DDL & placeholders', () => {
       '0007_phase6_processing_publishing',
       '0008_phase7_discussion_qa',
       '0009_phase8_broadcasts_ops',
+      '0010_ux_redesign_deeplinks_onboarding',
     ]);
     expect(upgrade.alreadyApplied).toBe(1);
     expect((await users.getById(7))?.firstName).toBe('Existing');

@@ -223,11 +223,12 @@ export function renderAdminSystemHealth(h: SystemHealthReport, tr: Translator): 
         inlineButton(tr('btn_ops_dlq', { count: h.jobs.counts.dead }), 'adm:dlq:1'),
         inlineButton(tr('btn_ops_maint'), 'adm:mnt'),
       ],
+      [inlineButton(tr('btn_admin_report'), 'adm:rep'), inlineButton(tr('btn_ai_health'), 'ai:st')],
       [
-        inlineButton(tr('btn_admin_report'), 'adm:rep'),
-        inlineButton(tr('btn_ai_health'), 'ai:hlth'),
+        inlineButton(tr('btn_admin_test_job'), 'adm:ping'),
+        inlineButton(tr('btn_refresh'), 'adm:hlt'),
       ],
-      [inlineButton(tr('btn_refresh'), 'adm:hlt'), inlineButton(tr('btn_back'), 'adm:home')],
+      [inlineButton(tr('btn_back'), 'adm:home')],
     ],
   };
 }

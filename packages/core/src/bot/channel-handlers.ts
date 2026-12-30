@@ -14,9 +14,12 @@ import {
   decodeChannelFilter,
   renderAdminChannelDetail,
   renderAdminChannelsList,
+  renderChannelArchiveConfirm,
   renderChannelContent,
   renderChannelDetail,
+  renderChannelOwnershipMenu,
   renderChannelPublishing,
+  renderChannelSettingsHub,
   renderChannelsList,
   renderCreatorRecoveryIssued,
   renderTransferTokenScreen,
@@ -57,22 +60,29 @@ export class ChannelBotHandlers {
         const page = parsePosInt(parts[2], 1);
         return { view: await this.renderMyChannels(user.id, page, tr) };
       }
+      case 'own':
+        return { view: renderChannelOwnershipMenu(tr) };
       case 'add': {
         await this.deps.dialogs.set(user.id, { kind: 'channel_register' });
         return { view: renderPrompt(tr('ch_register_prompt'), tr, 'ch:l:1') };
       }
       case 'clm': {
         await this.deps.dialogs.set(user.id, { kind: 'channel_claim_token' });
-        return { view: renderPrompt(tr('ch_claim_prompt'), tr, 'ch:l:1') };
+        return { view: renderPrompt(tr('ch_claim_prompt'), tr, 'ch:own') };
       }
       case 'rec': {
         await this.deps.dialogs.set(user.id, { kind: 'channel_recover_creator' });
-        return { view: renderPrompt(tr('ch_recover_prompt'), tr, 'ch:l:1') };
+        return { view: renderPrompt(tr('ch_recover_prompt'), tr, 'ch:own') };
       }
       case 'v': {
         const id = parsePosInt(parts[2], 0);
         const ch = await this.deps.channels.getChannelForActor(user.id, id);
         return { view: renderChannelDetail(ch, tr) };
+      }
+      case 'cfg': {
+        const id = parsePosInt(parts[2], 0);
+        const ch = await this.deps.channels.getChannelForActor(user.id, id);
+        return { view: renderChannelSettingsHub(ch, tr) };
       }
       case 'tog': {
         const id = parsePosInt(parts[2], 0);
@@ -90,6 +100,11 @@ export class ChannelBotHandlers {
             updated.status === 'permissions_error' ? tr('ch_verified_err') : tr('ch_verified_ok'),
           alert: updated.status === 'permissions_error',
         };
+      }
+      case 'arcc': {
+        const id = parsePosInt(parts[2], 0);
+        const ch = await this.deps.channels.getChannelForActor(user.id, id);
+        return { view: renderChannelArchiveConfirm(ch, tr) };
       }
       case 'arc': {
         const id = parsePosInt(parts[2], 0);
@@ -119,6 +134,14 @@ export class ChannelBotHandlers {
         const cur = await this.deps.channels.getChannelForActor(user.id, id);
         const updated = await this.deps.channels.updatePublishingSettings(user.id, id, {
           language: cur.language === 'fa' ? 'en' : 'fa',
+        });
+        return { view: renderChannelPublishing(updated, tr) };
+      }
+      case 'cr': {
+        const id = parsePosInt(parts[2], 0);
+        const cur = await this.deps.channels.getChannelForActor(user.id, id);
+        const updated = await this.deps.channels.updateContentConfig(user.id, id, {
+          continueReadingEnabled: !cur.contentConfig.continueReadingEnabled,
         });
         return { view: renderChannelPublishing(updated, tr) };
       }

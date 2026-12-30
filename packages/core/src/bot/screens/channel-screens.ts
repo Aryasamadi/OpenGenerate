@@ -30,8 +30,8 @@ export function channelStatusLabel(status: ChannelStatus, tr: Translator): strin
   }
 }
 
-function formatQuietHours(ch: Channel): string {
-  if (ch.quietHoursStart === null || ch.quietHoursEnd === null) return 'OFF';
+function formatQuietHours(ch: Channel, tr: Translator): string {
+  if (ch.quietHoursStart === null || ch.quietHoursEnd === null) return tr('ch_off_label');
   const s = String(ch.quietHoursStart).padStart(2, '0');
   const e = String(ch.quietHoursEnd).padStart(2, '0');
   return `${s}:00–${e}:00`;
@@ -42,10 +42,7 @@ export function renderChannelsList(
   quota: { used: number; limit: number },
   tr: Translator,
 ): ScreenView {
-  const rows: InlineKeyboardButton[][] = [
-    [inlineButton(tr('btn_ch_add'), 'ch:add')],
-    [inlineButton(tr('btn_ch_claim'), 'ch:clm'), inlineButton(tr('btn_ch_recover'), 'ch:rec')],
-  ];
+  const rows: InlineKeyboardButton[][] = [[inlineButton(tr('btn_ch_add'), 'ch:add')]];
 
   for (const ch of page.items) {
     const icon = channelStatusIcon(ch.status);
@@ -60,6 +57,7 @@ export function renderChannelsList(
     tr('btn_next'),
   );
   if (nav.length > 0) rows.push(nav);
+  rows.push([inlineButton(tr('btn_ch_ownership_hub'), 'ch:own')]);
   rows.push([inlineButton(tr('btn_back_home'), 'home')]);
 
   const summary = tr('channels_summary', {
@@ -73,8 +71,18 @@ export function renderChannelsList(
   return { text: `${tr('channels_title')}\n${summary}${empty}`, keyboard: rows };
 }
 
+export function renderChannelOwnershipMenu(tr: Translator): ScreenView {
+  return {
+    text: `${tr('ch_ownership_title')}\n\n${tr('ch_ownership_body')}`,
+    keyboard: [
+      [inlineButton(tr('btn_ch_claim'), 'ch:clm'), inlineButton(tr('btn_ch_recover'), 'ch:rec')],
+      [inlineButton(tr('btn_back'), 'ch:l:1')],
+    ],
+  };
+}
+
 export function renderChannelDetail(ch: Channel, tr: Translator, banner?: string): ScreenView {
-  const handle = ch.username ? `@${ch.username}` : 'Private';
+  const handle = ch.username ? `@${ch.username}` : tr('ch_private_label');
   const publishMode =
     ch.publishMode === 'auto' ? tr('publish_mode_auto') : tr('publish_mode_manual');
   let body = tr(
@@ -91,7 +99,7 @@ export function renderChannelDetail(ch: Channel, tr: Translator, banner?: string
       publishMode,
       lang: ch.language.toUpperCase(),
       tz: ch.timezone,
-      quiet: formatQuietHours(ch),
+      quiet: formatQuietHours(ch, tr),
     },
     ['status'],
   );
@@ -108,35 +116,60 @@ export function renderChannelDetail(ch: Channel, tr: Translator, banner?: string
   const rows: InlineKeyboardButton[][] = [
     [
       inlineButton(tr('btn_ch_posts'), `pip:l:${ch.id}:p:1`),
-      inlineButton(tr('btn_ch_e2e'), `pip:e2e:${ch.id}`),
+      inlineButton(tr('btn_ch_full_test'), `pip:e2e:${ch.id}`),
     ],
     [
       inlineButton(tr('btn_ch_sources'), `src:l:${ch.id}:1`),
       inlineButton(tr('btn_ch_ai'), `ai:cl:${ch.id}:1`),
     ],
-    [inlineButton(tr('btn_ch_qa_hub'), `qa:v:${ch.id}`)],
-    [toggleBtn, inlineButton(tr('btn_ch_verify'), `ch:ver:${ch.id}`)],
-    [
-      inlineButton(tr('btn_ch_publishing'), `ch:pub:${ch.id}`),
-      inlineButton(tr('btn_ch_content'), `ch:cnt:${ch.id}`),
-    ],
-    [
-      inlineButton(tr('btn_ch_transfer'), `ch:trn:${ch.id}`),
-      inlineButton(tr('btn_ch_archive'), `ch:arc:${ch.id}`),
-    ],
+    [toggleBtn, inlineButton(tr('btn_ch_settings_hub'), `ch:cfg:${ch.id}`)],
     [inlineButton(tr('btn_back'), 'ch:l:1')],
   ];
 
   return { text, keyboard: rows };
 }
 
+export function renderChannelSettingsHub(ch: Channel, tr: Translator): ScreenView {
+  return {
+    text: `${tr('ch_settings_hub_title', { title: ch.title })}\n\n${tr('ch_settings_hub_body')}`,
+    keyboard: [
+      [
+        inlineButton(tr('btn_ch_publishing'), `ch:pub:${ch.id}`),
+        inlineButton(tr('btn_ch_content'), `ch:cnt:${ch.id}`),
+      ],
+      [
+        inlineButton(tr('btn_ch_qa_hub'), `qa:v:${ch.id}`),
+        inlineButton(tr('btn_ch_verify'), `ch:ver:${ch.id}`),
+      ],
+      [
+        inlineButton(tr('btn_ch_transfer'), `ch:trn:${ch.id}`),
+        inlineButton(tr('btn_ch_archive'), `ch:arcc:${ch.id}`),
+      ],
+      [inlineButton(tr('btn_back'), `ch:v:${ch.id}`)],
+    ],
+  };
+}
+
+export function renderChannelArchiveConfirm(ch: Channel, tr: Translator): ScreenView {
+  return {
+    text: `${tr('ch_archive_confirm_title')}\n\n${tr('ch_archive_confirm_body', {
+      title: ch.title,
+    })}`,
+    keyboard: [
+      [inlineButton(tr('btn_ch_archive_confirm'), `ch:arc:${ch.id}`)],
+      [inlineButton(tr('btn_cancel'), `ch:cfg:${ch.id}`)],
+    ],
+  };
+}
+
 export function renderChannelPublishing(ch: Channel, tr: Translator): ScreenView {
   const modeLabel = ch.publishMode === 'auto' ? tr('publish_mode_auto') : tr('publish_mode_manual');
+  const crState = ch.contentConfig.continueReadingEnabled ? tr('yes_badge') : tr('no_badge');
   const text = `${tr('ch_pub_title', { title: ch.title })}\n\n${tr('ch_pub_body', {
     publishMode: modeLabel,
     lang: ch.language.toUpperCase(),
     tz: ch.timezone,
-    quiet: formatQuietHours(ch),
+    quiet: formatQuietHours(ch, tr),
   })}`;
   return {
     text,
@@ -152,7 +185,8 @@ export function renderChannelPublishing(ch: Channel, tr: Translator): ScreenView
         inlineButton(tr('btn_ch_set_tz'), `ch:tz:${ch.id}`),
         inlineButton(tr('btn_ch_set_quiet'), `ch:qh:${ch.id}`),
       ],
-      [inlineButton(tr('btn_back'), `ch:v:${ch.id}`)],
+      [inlineButton(tr('btn_ch_continue_reading', { state: crState }), `ch:cr:${ch.id}`)],
+      [inlineButton(tr('btn_back'), `ch:cfg:${ch.id}`)],
     ],
   };
 }
@@ -179,16 +213,15 @@ export function renderChannelContent(ch: Channel, tr: Translator): ScreenView {
       ],
       [
         inlineButton(
-          tr('btn_ch_adfilter', { state: cfg.adFilterEnabled ? 'ON' : 'OFF' }),
+          tr('btn_ch_adfilter', { state: cfg.adFilterEnabled ? tr('yes_badge') : tr('no_badge') }),
           `ch:af:${ch.id}`,
         ),
-        inlineButton(tr('btn_ch_qa', { state: cfg.qaEnabled ? 'ON' : 'OFF' }), `ch:qa:${ch.id}`),
       ],
       [
         inlineButton(tr('btn_ch_signature'), `ch:sg:${ch.id}`),
         inlineButton(tr('btn_ch_prompt'), `ch:pr:${ch.id}`),
       ],
-      [inlineButton(tr('btn_back'), `ch:v:${ch.id}`)],
+      [inlineButton(tr('btn_back'), `ch:cfg:${ch.id}`)],
     ],
   };
 }

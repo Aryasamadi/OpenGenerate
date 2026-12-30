@@ -95,6 +95,40 @@ export function defaultBaseUrlForAdapter(adapter: AiAdapterKind): string {
   }
 }
 
+/**
+ * Automatically infer the API protocol from a Base URL so ordinary users never have to
+ * pick between technical adapter types for standard endpoints.
+ */
+export function detectAdapterFromBaseUrl(rawUrl: string): AiAdapterKind {
+  const lower = rawUrl.trim().toLowerCase();
+  if (lower.includes('anthropic.com')) return 'anthropic';
+  if (
+    lower.includes('generativelanguage.googleapis.com') ||
+    lower.includes('aiplatform.googleapis.com')
+  ) {
+    return 'gemini';
+  }
+  return 'openai_compat';
+}
+
+/** Derive a clean, human-readable default provider name from a Base URL hostname. */
+export function deriveProviderNameFromUrl(rawUrl: string): string {
+  const match = /^https?:\/\/([^/:?#]+)/i.exec(rawUrl.trim());
+  const host = (match?.[1] ?? rawUrl.trim()).toLowerCase().replace(/^www\./, '');
+  if (host === 'api.openai.com') return 'OpenAI';
+  if (host === 'openrouter.ai') return 'OpenRouter';
+  if (host === 'api.deepseek.com') return 'DeepSeek';
+  if (host === 'api.groq.com') return 'Groq';
+  if (host === 'api.anthropic.com') return 'Anthropic';
+  if (host === 'generativelanguage.googleapis.com') return 'Google Gemini';
+  if (host === 'api.together.xyz') return 'Together AI';
+  if (host === 'api.mistral.ai') return 'Mistral';
+  if (host === 'api.x.ai') return 'xAI';
+  if (host === 'api.avalai.ir') return 'AvalAI';
+  if (host === 'api.gapgpt.app') return 'GapGPT';
+  return host.slice(0, 60) || 'AI Provider';
+}
+
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
