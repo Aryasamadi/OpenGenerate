@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Self-hosted Node.js 22 runtime (Docker / VPS / Kubernetes) for ChannelPilot.",
   "scripts": {
-    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node22 --packages=external --sourcemap --outfile=dist/cli.js",
+    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node22 --external:pg --sourcemap --outfile=dist/cli.js",
     "dev": "tsx src/cli.ts start",
     "start": "node dist/cli.js start",
     "migrate": "tsx src/cli.ts migrate"
