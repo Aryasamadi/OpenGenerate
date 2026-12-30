@@ -67,6 +67,8 @@ export interface HttpRequestInit {
   body?: string;
   /** Best effort: not enforceable on runtimes without AbortController (tgcloud). */
   timeoutMs?: number;
+  /** Optional response size cap in bytes (enforced on streaming runtimes like Node). */
+  maxBytes?: number;
 }
 
 /** Outbound HTTP. On tgcloud this is the sdk `fetch`; on Node a guarded global fetch. */

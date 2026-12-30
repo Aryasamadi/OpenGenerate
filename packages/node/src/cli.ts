@@ -77,7 +77,9 @@ async function cmdStart(): Promise<void> {
   const app = createApp({
     db: driver,
     api,
-    fetch: createNodeFetch(),
+    fetch: createNodeFetch({ allowPrivateHosts: config.allowPrivateSourceUrls }),
+    secretBox: SecretBox.fromBase64Key(config.encryptionKey),
+    allowPrivateSourceUrls: config.allowPrivateSourceUrls,
     logger,
     kicker: config.workerEnabled ? worker : undefined,
     superAdminIds: config.superAdminIds,

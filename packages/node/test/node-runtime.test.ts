@@ -103,4 +103,51 @@ describe('Node runtime adapters', () => {
       await new Promise<void>((r) => fakeTg.close(() => r()));
     }
   });
+
+  it('blocks private/loopback SSRF targets, enforces streaming maxBytes cap, and strips auth headers across redirect origins', async () => {
+    const seenHeaders: Record<string, string | string[] | undefined>[] = [];
+    const targetServer = createServer((req, res) => {
+      seenHeaders.push({ ...req.headers });
+      if (req.url === '/big') {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.end('A'.repeat(20_000));
+        return;
+      }
+      if (req.url === '/redir') {
+        res.writeHead(302, { location: `http://localhost:${targetPort}/final` });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('ok-final');
+    });
+    await new Promise<void>((r) => targetServer.listen(0, '127.0.0.1', r));
+    const targetPort = (targetServer.address() as { port: number }).port;
+
+    try {
+      // Default SSRF-hardened fetch rejects localhost, 127.0.0.1, decimal IP, IPv6 loopback
+      const safeFetch = createNodeFetch();
+      await expect(safeFetch(`http://127.0.0.1:${targetPort}/final`)).rejects.toThrow();
+      await expect(safeFetch(`http://localhost:${targetPort}/final`)).rejects.toThrow();
+      await expect(safeFetch(`http://2130706433:${targetPort}/final`)).rejects.toThrow();
+      await expect(safeFetch(`http://[::1]:${targetPort}/final`)).rejects.toThrow();
+
+      // Opt-in private fetch still enforces streaming maxBytes AND strips Authorization across redirect origins!
+      const localFetch = createNodeFetch({ allowPrivateHosts: true });
+      const bigRes = await localFetch(`http://127.0.0.1:${targetPort}/big`, { maxBytes: 4096 });
+      await expect(bigRes.text()).rejects.toThrow(/byte limit/i);
+
+      const redirRes = await localFetch(`http://127.0.0.1:${targetPort}/redir`, {
+        headers: { Authorization: 'Bearer secret-token', 'X-Safe': 'keep' },
+      });
+      expect(await redirRes.text()).toBe('ok-final');
+      // 1st hop (127.0.0.1) had Authorization; 2nd hop (localhost = different origin) stripped it!
+      const lastTwo = seenHeaders.slice(-2);
+      expect(lastTwo[0]?.authorization).toBe('Bearer secret-token');
+      expect(lastTwo[1]?.authorization).toBeUndefined();
+      expect(lastTwo[1]?.['x-safe']).toBe('keep');
+    } finally {
+      await new Promise<void>((r) => targetServer.close(() => r()));
+    }
+  });
 });

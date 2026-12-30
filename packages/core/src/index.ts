@@ -15,6 +15,12 @@ export {
 } from './bot/panel.js';
 export { type BotContext, BotRouter } from './bot/router.js';
 export {
+  parseConfigPatchInput,
+  parseCredentialsInput,
+  SourceBotHandlers,
+  type SourceHandlerDeps,
+} from './bot/source-handlers.js';
+export {
   ALL_MESSAGE_KEYS,
   createTranslator,
   getDefaultTemplate,
@@ -30,6 +36,52 @@ export {
   t,
   validateTelegramHtml,
 } from './i18n/index.js';
+export {
+  buildSourceHeaders,
+  computeContentHash,
+  computeDedupeHash,
+  type FetchExtractResult,
+  type FetchSourceOptions,
+  fetchAndExtractSource,
+  safeCanonicalizeUrl,
+} from './ingestion/fetcher.js';
+export {
+  decodeEntities,
+  extractArticleFromHtml,
+  extractHtmlSource,
+  extractMediaFromHtml,
+  htmlToPlainText,
+  parseAttributes,
+  parseDateToUnix,
+  querySelectorAll,
+} from './ingestion/html.js';
+export { getJsonPath, parseJsonApi } from './ingestion/json-api.js';
+export {
+  DEFAULT_SOURCE_CONFIG,
+  type ExtractedItem,
+  type MediaAttachment,
+  normalizeSourceConfig,
+  type SourceAuthType,
+  type SourceConfig,
+  type SourceCredentials,
+  type SourceKind,
+} from './ingestion/types.js';
+export {
+  assertPublicHttpUrl,
+  canonicalizeUrl,
+  isPrivateOrReservedIp,
+  type ParsedHttpUrl,
+  parseHttpUrl,
+  parseIpv4ToUint32,
+  resolveHttpUrl,
+} from './ingestion/url-guard.js';
+export {
+  type ParsedSitemap,
+  parseFeed,
+  parseSitemap,
+  type SitemapUrlEntry,
+  titleFromUrlSlug,
+} from './ingestion/xml.js';
 export { type EnqueueOptions, type Job, JobQueue, type JobStatus } from './jobs/queue.js';
 export {
   computeBackoff,
@@ -96,6 +148,13 @@ export {
   ReferralService,
   type ReferralStats,
 } from './services/referrals.js';
+export {
+  type CreateSourceInput,
+  type SourcePollResult,
+  SourceService,
+  type SourceTestResult,
+  type SourceTestSample,
+} from './services/sources.js';
 export {
   MAX_ACTIVE_TICKETS_PER_USER,
   MAX_TICKET_BODY_LEN,
@@ -179,6 +238,16 @@ export {
   type PublishMode,
   type WritingStyle,
 } from './storage/phase3-repositories.js';
+export {
+  type ContentItem,
+  ContentItemRepository,
+  type ContentItemStatus,
+  type ContentSource,
+  type ContentSourceWithSecret,
+  type InsertContentItemInput,
+  SourceRepository,
+  stripSourceSecret,
+} from './storage/phase4-repositories.js';
 export { rewritePlaceholders } from './storage/placeholders.js';
 export {
   type AuditEntry,

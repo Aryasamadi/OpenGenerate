@@ -156,6 +156,70 @@ describe.skipIf(!PG_URL)('PostgreSQL driver contract (Phase 0 + Phase 1)', () =>
       expect(
         (await chApp.channels.getChannelForActor(recipientUid, reg.channel.id)).ownerUserId,
       ).toBe(recipientUid);
+
+      // Phase 4: encrypted source credentials, 10-way concurrent ON CONFLICT dedup race, and due-source JOIN on PostgreSQL 16
+      const { SecretBox } = await import('@opengenerate/core');
+      const pgSecretBox = SecretBox.fromBase64Key(SecretBox.generateKeyBase64());
+      const srcApp = createApp({
+        db,
+        api: {
+          async call() {
+            return true as never;
+          },
+        },
+        fetch: async (url) => ({
+          status: 200,
+          ok: true,
+          url,
+          headers: { get: () => '"pg-etag"' },
+          text: async () =>
+            `<rss version="2.0"><channel><item><guid>pg-1</guid><title>Postgres Story</title><link>https://pg.example.com/1</link><description>Body text on PG16.</description></item></channel></rss>`,
+          json: async () => ({}) as never,
+        }),
+        clock,
+        logger: createConsoleLogger('error'),
+        secretBox: pgSecretBox,
+        superAdminIds: [1001],
+      });
+
+      const pgSrc = await srcApp.sources.createSource(recipientUid, reg.channel.id, {
+        name: 'PG RSS',
+        kind: 'rss',
+        url: 'https://pg.example.com/feed.xml',
+        credentials: { authType: 'bearer', token: 'pg-secret-token' },
+      });
+      expect(pgSrc.hasCredentials).toBe(true);
+
+      // 10-way concurrent ON CONFLICT (channel_id, dedupe_hash) DO NOTHING race on real Postgres 16
+      const raceHash = `pg_race_${Date.now()}`;
+      const dedupeRace = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          srcApp.contentItems.insertIfNew({
+            channelId: reg.channel.id,
+            sourceId: pgSrc.id,
+            externalId: 'race-ext',
+            canonicalUrl: `https://pg.example.com/${raceHash}`,
+            dedupeHash: raceHash,
+            contentHash: null,
+            title: 'Race Item',
+            bodyText: 'Concurrent insert test',
+            summary: null,
+            author: null,
+            publishedAt: null,
+            media: [],
+            tags: [],
+          }),
+        ),
+      );
+      expect(dedupeRace.filter((r) => r.inserted)).toHaveLength(1);
+      expect(dedupeRace.filter((r) => !r.inserted)).toHaveLength(9);
+
+      // Verify due-source JOIN scheduling & polling on Postgres 16
+      const dueQueued = await srcApp.scheduleDueSources();
+      expect(dueQueued).toBeGreaterThanOrEqual(1);
+      const pollRes = await srcApp.sources.pollSourceManual(recipientUid, pgSrc.id);
+      expect(pollRes.status).toBe('ok');
+      expect(pollRes.insertedCount).toBe(1);
     } finally {
       await db.close();
     }

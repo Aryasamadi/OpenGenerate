@@ -84,6 +84,20 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
               return async (params?: Record<string, unknown>) => {
                 apiCalls.push({ method: prop, params });
                 if (prop === 'sendMessage') return { message_id: nextMsgId++ };
+                if (prop === 'getMe') return { id: 999, is_bot: true, first_name: 'OG' };
+                if (prop === 'getChat') {
+                  return {
+                    id: Number(params?.chat_id ?? -100555666),
+                    type: 'channel',
+                    title: 'Isolate Channel',
+                  };
+                }
+                if (prop === 'getChatMember') {
+                  if (Number(params?.user_id) === 999) {
+                    return { status: 'administrator', can_post_messages: true };
+                  }
+                  return { status: 'creator' };
+                }
                 return true;
               };
             },
@@ -101,8 +115,24 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
             public filename: string,
           ) {}
         },
-        fetch: async () => {
-          throw new Error('fetch not used');
+        fetch: async (url: string, init?: { headers?: Record<string, string> }) => {
+          if (url === 'https://serverless.example.com/feed.xml') {
+            if (init?.headers?.Authorization !== 'Basic dXNlcjpwYXNz') {
+              throw new Error(
+                `Expected Basic Auth header, got: ${String(init?.headers?.Authorization)}`,
+              );
+            }
+            const xml = `<?xml version="1.0"?><rss version="2.0"><channel><item><guid>sv-1</guid><title>Isolate RSS Item</title><link>https://serverless.example.com/post-1?utm_source=x</link><description>&lt;p&gt;Parsed cleanly with zero URL/Buffer/DOM globals!&lt;/p&gt;</description></item></channel></rss>`;
+            return {
+              status: 200,
+              ok: true,
+              url,
+              headers: { get: () => null },
+              text: async () => xml,
+              json: async () => ({}),
+            };
+          }
+          throw new Error(`unexpected fetch url: ${url}`);
         },
         kv: {
           async get(k: string) {
@@ -151,14 +181,34 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       });
 
       const factory = vm.runInContext(`(function() {\n${transformed}\n})`, sandbox) as () => {
-        createTgCloudApp: (cfg: { superAdminIds: number[]; logLevel: 'error' }) => {
+        createTgCloudApp: (cfg: {
+          superAdminIds: number[];
+          logLevel: 'error';
+          encryptionKey?: string;
+        }) => {
           handleUpdate: (u: unknown) => Promise<{ deduplicated: boolean }>;
           tickJobs: (opts?: unknown) => Promise<{ completed: number }>;
+          scheduleDueSources: () => Promise<number>;
+          channels: {
+            registerChannel: (uid: number, chatId: number) => Promise<{ channel: { id: number } }>;
+          };
+          sources: {
+            createSource: (uid: number, cid: number, input: unknown) => Promise<{ id: number }>;
+            listChannelItems: (
+              uid: number,
+              cid: number,
+            ) => Promise<{ total: number; items: Array<{ title: string }> }>;
+          };
         };
       };
 
+      const { SecretBox } = await import('@opengenerate/core');
       const { createTgCloudApp } = factory();
-      const app = createTgCloudApp({ superAdminIds: [99], logLevel: 'error' });
+      const app = createTgCloudApp({
+        superAdminIds: [99],
+        logLevel: 'error',
+        encryptionKey: SecretBox.generateKeyBase64(),
+      });
 
       // 1. Admin sends /start -> onboarding panel sent (msg 500)
       await app.handleUpdate({
@@ -304,11 +354,37 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
         },
       });
 
-      // 7. Pump runs inside the same stripped isolate and completes the job
-      const res = await app.tickJobs({ batchSize: 5, leaseSeconds: 90 });
-      expect(res.completed).toBe(1);
+      // 7. Phase 4: RSS ingestion + AES-256-GCM Basic Auth + URL canonicalization + source.poll job
+      //    inside the stripped V8 isolate (URL, Buffer, btoa, fetch, AbortController are all undefined!)
+      // Re-enable global automation (step 4 toggled it off) before scheduling sources
+      await app.handleUpdate({
+        update_id: 13,
+        callback_query: {
+          id: 'cb7',
+          from: { id: 99, is_bot: false, first_name: 'Boss' },
+          chat_instance: 'ci',
+          data: 'adm:auto',
+          message: { message_id: 500, date: 1_700_000_006, chat: { id: 99, type: 'private' } },
+        },
+      });
+      const regCh = await app.channels.registerChannel(99, -100555666);
+      await app.sources.createSource(99, regCh.channel.id, {
+        name: 'Serverless RSS',
+        kind: 'rss',
+        url: 'https://serverless.example.com/feed.xml',
+        credentials: { authType: 'basic', username: 'user', password: 'pass' },
+      });
+      expect(await app.scheduleDueSources()).toBe(1);
 
-      // Verify schema.js contains all Phase 1–3 tables and zero foreign keys
+      // 8. Pump runs inside the same stripped isolate and completes both ping & source.poll jobs
+      const res = await app.tickJobs({ batchSize: 5, leaseSeconds: 90 });
+      expect(res.completed).toBe(2);
+
+      const discovered = await app.sources.listChannelItems(99, regCh.channel.id);
+      expect(discovered.total).toBe(1);
+      expect(discovered.items[0]?.title).toBe('Isolate RSS Item');
+
+      // Verify schema.js contains all Phase 1–4 tables and zero foreign keys
       const tgSchema = readFileSync(join(outDir, 'tgcloud/schema.js'), 'utf8');
       expect(tgSchema).toContain("export const supportTickets = table('support_tickets'");
       expect(tgSchema).toContain("export const mandatoryChannels = table('mandatory_channels'");
@@ -319,6 +395,8 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       expect(tgSchema).toContain("export const referralRewards = table('referral_rewards'");
       expect(tgSchema).toContain("export const channels = table('channels'");
       expect(tgSchema).toContain("export const channelTokens = table('channel_tokens'");
+      expect(tgSchema).toContain("export const sources = table('sources'");
+      expect(tgSchema).toContain("export const contentItems = table('content_items'");
       expect(tgSchema).not.toContain('.references(');
 
       rawDb.close();

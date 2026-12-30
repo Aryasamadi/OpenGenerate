@@ -468,6 +468,80 @@ export const fa: MessageCatalog = {
     'توکن یک‌بارمصرف (اعتبار ۳۰ دقیقه):\n<code>{token}</code>\n\n' +
     'گیرنده برای استفاده از توکن باید ادمین یا سازنده واقعی این کانال در تلگرام باشد.',
 
+  // فاز ۴ — منابع محتوا، استخراج، اعتبارنامه‌ها و آیتم‌های کشف‌شده
+  btn_ch_sources: '📡 منابع محتوا',
+  src_list_title: '📡 <b>منابع محتوا</b> — {title}',
+  src_list_summary: 'منابع: <code>{used} / {limit}</code> (صفحه {page} از {totalPages})',
+  src_list_empty:
+    'هنوز منبعی ثبت نشده است. با دکمه <b>افزودن منبع</b> می‌توانید فید RSS، API، نقشه سایت XML یا صفحه HTML متصل کنید.',
+  btn_src_add: '➕ افزودن منبع',
+  btn_src_items: '📰 مطالب کشف‌شده',
+  src_kind_prompt: '➕ <b>افزودن منبع محتوا</b> — {title}\n\nنوع منبع مورد نظر را انتخاب کنید:',
+  btn_src_kind_rss: '📰 فید RSS / Atom',
+  btn_src_kind_api: '🔌 رابط JSON API',
+  btn_src_kind_sitemap: '🗺️ نقشه سایت XML',
+  btn_src_kind_html: '🌐 صفحه وب HTML',
+  src_add_url_prompt:
+    '🔗 <b>افزودن منبع {kind}</b>\n\nنشانی عمومی <code>https://...</code> را بفرستید، یا به‌صورت <code>نام منبع | https://...</code> ارسال کنید:',
+  src_created_ok: '✅ منبع <b>{name}</b> با موفقیت اضافه شد!',
+  src_status_active: '🟢 فعال',
+  src_status_paused: '⏸️ متوقف',
+  src_detail_body:
+    '📡 <b>{name}</b> (<code>{kind}</code>)\n' +
+    '• کانال: <b>{channel}</b>\n' +
+    '• نشانی: <code>{url}</code>\n' +
+    '• وضعیت: {status} · بازه بررسی: <code>{interval}</code>\n' +
+    '• استخراج متن کامل: {fullArticle} · احراز هویت: {creds}\n' +
+    '• کل مطالب کشف‌شده: <code>{totalDiscovered}</code> · آخرین بررسی: <code>{lastPolled}</code>',
+  src_error_box: '\n\n⚠️ <b>آخرین خطا ({count} بار):</b> {error}',
+  src_creds_set: '🔐 رمزنگاری‌شده',
+  src_creds_none: 'ندارد',
+  btn_src_test: '🧪 تست زنده منبع',
+  btn_src_poll: '🔄 بررسی فوری',
+  btn_src_pause: '⏸️ توقف موقت',
+  btn_src_activate: '▶️ فعال‌سازی',
+  btn_src_interval: '⏱️ هر {interval}',
+  btn_src_full_article: '📄 متن کامل: {state}',
+  btn_src_config: '⚙️ تنظیمات استخراج',
+  btn_src_creds: '🔐 کلید / احراز هویت',
+  btn_src_delete: '🗑️ حذف منبع',
+  btn_src_delete_confirm: '⚠️ تأیید حذف منبع',
+  src_delete_confirm_prompt:
+    '🗑️ منبع <b>{name}</b> حذف شود؟\n\nمطالب قبلاً کشف‌شده در تاریخچه باقی می‌مانند اما این منبع دیگر بررسی نخواهد شد.',
+  src_deleted_ok: 'منبع حذف شد.',
+  src_test_title: '🧪 <b>نتیجه تست زنده منبع</b> — {name}',
+  src_test_summary:
+    '• وضعیت HTTP: <code>{status}</code> · زمان پاسخ: <code>{elapsedMs} ms</code>\n' +
+    '• استخراج‌شده: <code>{found}</code> · جدید: <code>{newCount}</code> · تکراری: <code>{dupCount}</code>',
+  src_test_empty: 'هیچ مطلبی با پیکربندی فعلی استخراج نشد.',
+  src_test_warnings: '\n\n⚠️ <b>هشدارها:</b>\n{warnings}',
+  src_poll_ok_toast: '✅ بررسی انجام شد: +{inserted} مطلب جدید ({dups} تکراری).',
+  src_poll_not_modified: 'ℹ️ محتوای منبع تغییری نکرده بود (HTTP 304).',
+  src_poll_err_toast: '⚠️ خطا در بررسی منبع: {error}',
+  src_config_prompt:
+    '⚙️ <b>تنظیمات استخراج</b> — {name} (<code>{kind}</code>)\n\n' +
+    'در هر خط یک <code>key=value</code> ارسال کنید (برای پاک‌کردن مقدار، <code>clear</code> بنویسید).\n' +
+    'کلیدهای مجاز:\n' +
+    '• عمومی: <code>maxItemsPerPoll</code>، <code>linkPattern</code>\n' +
+    '• JSON API: <code>itemsPath</code>، <code>titlePath</code>، <code>urlPath</code>، <code>bodyPath</code>، <code>imagePath</code>، <code>datePath</code>\n' +
+    '• HTML: <code>itemSelector</code>، <code>titleSelector</code>، <code>linkSelector</code>، <code>contentSelector</code>، <code>imageSelector</code>\n' +
+    '• Sitemap: <code>maxSubSitemaps</code>',
+  src_config_saved: '✅ تنظیمات استخراج ذخیره شد.',
+  src_creds_prompt:
+    '🔐 <b>اعتبارنامه رمزنگاری‌شده منبع</b> — {name}\n\n' +
+    'اطلاعات شما با رمزنگاری AES-256-GCM مختص همین کانال ذخیره شده و پیام شما بلافاصله پاک می‌شود.\n\n' +
+    'یکی از قالب‌های زیر را بفرستید:\n' +
+    '• <code>bearer YOUR_TOKEN</code>\n' +
+    '• <code>header X-API-Key: YOUR_KEY</code>\n' +
+    '• <code>basic username:password</code>\n' +
+    '• <code>clear</code> (حذف اعتبارنامه)',
+  src_creds_saved: '🔐 اعتبارنامه با رمزنگاری ذخیره شد.',
+  src_creds_cleared: 'اعتبارنامه حذف شد.',
+  src_items_title: '📰 <b>مطالب کشف‌شده</b> — {title}',
+  src_items_summary: 'مجموع: <code>{total}</code> (صفحه {page} از {totalPages})',
+  src_items_empty:
+    'هنوز مطلبی برای این کانال کشف نشده است. از دکمه «بررسی فوری» روی یکی از منابع استفاده کنید.',
+
   banned_notice: '⛔ حساب کاربری شما مسدود شده است.\n{reason}',
   banned_no_reason: 'در صورت اشتباه با پشتیبانی تماس بگیرید.',
   dialog_cancelled: 'عملیات لغو شد.',

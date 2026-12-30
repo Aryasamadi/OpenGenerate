@@ -4,6 +4,7 @@ import { JobQueue } from './jobs/queue.js';
 import { JobRunner, type TickOptions, type TickResult } from './jobs/runner.js';
 import { createConsoleLogger } from './logging.js';
 import type { Clock, HttpFetch, JobKicker, KvStore, Logger, SqlDriver } from './ports.js';
+import type { SecretBox } from './security/crypto.js';
 import { BillingService } from './services/billing.js';
 import { ChannelService } from './services/channels.js';
 import { MandatoryChannelService } from './services/mandatory-channels.js';
@@ -11,6 +12,7 @@ import { PlanService } from './services/plans.js';
 import { PlatformSettingsService } from './services/platform-settings.js';
 import { PromoService } from './services/promos.js';
 import { ReferralService } from './services/referrals.js';
+import { SourceService } from './services/sources.js';
 import { SupportService } from './services/support.js';
 import { UiTextService } from './services/ui-texts.js';
 import { UserManagementService } from './services/user-management.js';
@@ -31,6 +33,7 @@ import {
   WalletLedgerRepository,
 } from './storage/phase2-repositories.js';
 import { ChannelRepository, ChannelTokenRepository } from './storage/phase3-repositories.js';
+import { ContentItemRepository, SourceRepository } from './storage/phase4-repositories.js';
 import {
   AuditRepository,
   SettingsRepository,
@@ -48,6 +51,10 @@ export interface AppDependencies {
   clock?: Clock;
   logger?: Logger;
   kicker?: JobKicker;
+  /** Optional AES-256-GCM SecretBox for encrypted source credentials & private AI keys. */
+  secretBox?: SecretBox;
+  /** Allow private/loopback URLs for content sources (off by default for SSRF protection). */
+  allowPrivateSourceUrls?: boolean;
   /** Telegram user IDs promoted to super_admin on first interaction. */
   superAdminIds?: Iterable<number>;
 }
@@ -71,11 +78,15 @@ export interface OpenGenerateApp {
   readonly referrals: ReferralService;
   readonly billing: BillingService;
   readonly channels: ChannelService;
+  readonly sources: SourceService;
+  readonly contentItems: ContentItemRepository;
   /** Process one Telegram Update (idempotent by update_id). */
   handleUpdate(update: Update): Promise<{ deduplicated: boolean }>;
   /** Process one bounded batch of due background jobs. */
   tickJobs(opts?: TickOptions): Promise<TickResult>;
-  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs & tokens). */
+  /** Enqueue due content source polls respecting global automation & per-channel concurrency. */
+  scheduleDueSources(limit?: number): Promise<number>;
+  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs, tokens & stale items). */
   scheduleMaintenance(): Promise<void>;
 }
 
@@ -106,6 +117,9 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
 
   const channelRepo = new ChannelRepository(deps.db, clock);
   const channelTokenRepo = new ChannelTokenRepository(deps.db, clock);
+
+  const sourceRepo = new SourceRepository(deps.db, clock);
+  const contentItems = new ContentItemRepository(deps.db, clock);
 
   const jobs = new JobQueue(deps.db, clock, deps.kicker);
   const runner = new JobRunner(jobs, clock, logger);
@@ -155,6 +169,21 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     plans,
     userMgmt,
   );
+  const sources = new SourceService(
+    sourceRepo,
+    contentItems,
+    channelRepo,
+    users,
+    audit,
+    jobs,
+    deps.fetch,
+    clock,
+    logger,
+    plans,
+    platformSettings,
+    deps.secretBox,
+    deps.allowPrivateSourceUrls ?? false,
+  );
 
   // Built-in system jobs
   runner.register('system.ping', async (payload, { job }) => {
@@ -172,18 +201,29 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     logger.info('system.ping.completed', { jobId: job.id, requestedBy });
   });
 
+  runner.register('source.poll', async (payload) => {
+    const sourceId =
+      payload && typeof payload === 'object' && 'sourceId' in payload
+        ? Number((payload as { sourceId: unknown }).sourceId)
+        : 0;
+    if (!Number.isSafeInteger(sourceId) || sourceId <= 0) return;
+    await sources.pollSource(sourceId);
+  });
+
   runner.register('system.maintenance', async () => {
     const prunedUpdates = await dedupe.pruneOlderThan(7 * 86400);
     const prunedJobs = await jobs.purgeFinished(14 * 86400);
     const prunedKv = await sqlKv.pruneExpired();
     const expiredSubs = await plans.expireElapsedSubscriptions();
     const prunedTokens = await channels.pruneExpiredTokens();
+    const prunedItems = await sources.pruneStaleItems();
     logger.info('system.maintenance.completed', {
       prunedUpdates,
       prunedJobs,
       prunedKv,
       expiredSubs,
       prunedTokens,
+      prunedItems,
     });
   });
 
@@ -207,6 +247,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     referrals,
     billing,
     channels,
+    sources,
   });
 
   return {
@@ -228,6 +269,8 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     referrals,
     billing,
     channels,
+    sources,
+    contentItems,
 
     async handleUpdate(update: Update): Promise<{ deduplicated: boolean }> {
       if (typeof update.update_id === 'number') {
@@ -248,6 +291,10 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
 
     async tickJobs(opts?: TickOptions): Promise<TickResult> {
       return runner.tick(opts);
+    },
+
+    async scheduleDueSources(limit = 20): Promise<number> {
+      return sources.enqueueDueSourcePolls(limit);
     },
 
     async scheduleMaintenance(): Promise<void> {

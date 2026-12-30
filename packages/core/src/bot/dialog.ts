@@ -1,4 +1,5 @@
 import type { Locale, MessageKey } from '../i18n/index.js';
+import type { SourceKind } from '../ingestion/types.js';
 import type { KvStore } from '../ports.js';
 import type { LocaleScope } from '../storage/phase1-repositories.js';
 
@@ -17,6 +18,9 @@ export type DialogState =
   | { kind: 'channel_edit_topics'; channelId: number }
   | { kind: 'channel_edit_signature'; channelId: number }
   | { kind: 'channel_edit_prompt'; channelId: number }
+  | { kind: 'source_add_url'; channelId: number; sourceKind: SourceKind }
+  | { kind: 'source_edit_config'; sourceId: number }
+  | { kind: 'source_edit_creds'; sourceId: number }
   | { kind: 'admin_user_search' }
   | { kind: 'admin_ban_reason'; targetUserId: number }
   | { kind: 'admin_wallet_adjust'; targetUserId: number }

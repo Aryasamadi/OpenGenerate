@@ -13,6 +13,7 @@ import {
   type LogLevel,
   type OpenGenerateApp,
   rewritePlaceholders,
+  SecretBox,
   type SqlDriver,
   type SqlRunResult,
   type SqlValue,
@@ -24,6 +25,7 @@ import { api, BotApiError, db, InputFile, kv, fetch as sdkFetch, tasks } from 's
 export interface TgCloudDeployConfig {
   superAdminIds: number[];
   logLevel: LogLevel;
+  encryptionKey?: string;
 }
 
 function toNamedParams(params?: readonly SqlValue[]): Record<string, unknown> | undefined {
@@ -154,6 +156,7 @@ export function createTgCloudApp(config: TgCloudDeployConfig): OpenGenerateApp {
     fetch: tgcloudFetch,
     kv: tgcloudKv,
     kicker: tgcloudKicker,
+    secretBox: config.encryptionKey ? SecretBox.fromBase64Key(config.encryptionKey) : undefined,
     logger: createConsoleLogger(config.logLevel, { runtime: 'tgcloud' }),
     superAdminIds: config.superAdminIds,
   });

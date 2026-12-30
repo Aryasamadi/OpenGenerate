@@ -475,6 +475,71 @@ export const migrations: Migration[] = [
       ),
     ],
   },
+  {
+    id: '0005_phase4_content_sources_items',
+    steps: [
+      createTable(
+        table(
+          'sources',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('channel_id').notNull(),
+            col.text('name').notNull(),
+            col.text('kind').notNull(), // rss | api | sitemap | html
+            col.text('url').notNull(),
+            col.text('config').notNull().default('{}'), // JSON SourceConfig
+            col.text('credentials_enc'), // AES-256-GCM SecretBox envelope with AAD `channel:<id>`
+            col.integer('is_active').notNull().default(1),
+            col.integer('poll_interval_sec').notNull().default(900),
+            col.text('etag'),
+            col.text('last_modified'),
+            col.integer('last_polled_at'),
+            col.integer('next_poll_at').notNull(),
+            col.integer('consecutive_errors').notNull().default(0),
+            col.text('last_error'),
+            col.integer('last_item_count').notNull().default(0),
+            col.integer('total_items_discovered').notNull().default(0),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            index('idx_sources_channel', ['channel_id', 'is_active']),
+            index('idx_sources_due', ['is_active', 'next_poll_at']),
+          ],
+        ),
+      ),
+      createTable(
+        table(
+          'content_items',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('channel_id').notNull(),
+            col.integer('source_id').notNull(),
+            col.text('external_id'),
+            col.text('canonical_url'),
+            col.text('dedupe_hash').notNull(),
+            col.text('content_hash'),
+            col.text('status').notNull().default('discovered'), // discovered | processing | pending_review | scheduled | published | rejected | failed | duplicate
+            col.text('title').notNull(),
+            col.text('body_text').notNull().default(''),
+            col.text('summary'),
+            col.text('author'),
+            col.integer('published_at'),
+            col.text('media_urls').notNull().default('[]'), // JSON MediaAttachment[]
+            col.text('raw_meta').notNull().default('{}'), // JSON { tags, ... }
+            col.integer('discovered_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            uniqueIndex('uq_items_channel_dedupe', ['channel_id', 'dedupe_hash']),
+            index('idx_items_channel_content_hash', ['channel_id', 'content_hash']),
+            index('idx_items_channel_status', ['channel_id', 'status', 'discovered_at']),
+            index('idx_items_source_discovered', ['source_id', 'discovered_at']),
+          ],
+        ),
+      ),
+    ],
+  },
 ];
 
 /** Fold migrations into the current schema. Throws on inconsistent history. */

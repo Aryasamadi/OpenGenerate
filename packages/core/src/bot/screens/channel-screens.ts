@@ -106,6 +106,7 @@ export function renderChannelDetail(ch: Channel, tr: Translator, banner?: string
       : inlineButton(tr('btn_ch_resume'), `ch:tog:${ch.id}`);
 
   const rows: InlineKeyboardButton[][] = [
+    [inlineButton(tr('btn_ch_sources'), `src:l:${ch.id}:1`)],
     [toggleBtn, inlineButton(tr('btn_ch_verify'), `ch:ver:${ch.id}`)],
     [
       inlineButton(tr('btn_ch_publishing'), `ch:pub:${ch.id}`),

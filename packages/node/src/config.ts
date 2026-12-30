@@ -20,6 +20,10 @@ const EnvSchema = z.object({
     .string()
     .default('true')
     .transform((v) => v !== 'false' && v !== '0'),
+  ALLOW_PRIVATE_SOURCE_URLS: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true' || v === '1'),
 });
 
 export interface NodeConfig {
@@ -38,6 +42,7 @@ export interface NodeConfig {
   telegramApiBase: string;
   workerPollMs: number;
   workerEnabled: boolean;
+  allowPrivateSourceUrls: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): NodeConfig {
@@ -85,5 +90,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): NodeConfig {
     telegramApiBase: parsed.TELEGRAM_API_BASE.replace(/\/+$/, ''),
     workerPollMs: parsed.WORKER_POLL_MS,
     workerEnabled: parsed.WORKER_ENABLED,
+    allowPrivateSourceUrls: parsed.ALLOW_PRIVATE_SOURCE_URLS,
   };
 }

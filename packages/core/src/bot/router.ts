@@ -23,6 +23,7 @@ import type { PlanService } from '../services/plans.js';
 import type { PlatformSettingsService } from '../services/platform-settings.js';
 import type { PromoService } from '../services/promos.js';
 import type { ReferralService } from '../services/referrals.js';
+import type { SourceService } from '../services/sources.js';
 import type { SupportService } from '../services/support.js';
 import type { UiTextService } from '../services/ui-texts.js';
 import type { UserManagementService } from '../services/user-management.js';
@@ -65,6 +66,7 @@ import {
   renderUserSupportList,
   renderUserTicketDetail,
 } from './screens/user-screens.js';
+import { SourceBotHandlers } from './source-handlers.js';
 
 export interface BotContext {
   api: BotApi;
@@ -86,6 +88,7 @@ export interface BotContext {
   referrals: ReferralService;
   billing: BillingService;
   channels: ChannelService;
+  sources: SourceService;
 }
 
 export class BotRouter {
@@ -93,6 +96,7 @@ export class BotRouter {
   private readonly dialogs: DialogStore;
   private readonly billingHandlers: BillingBotHandlers;
   private readonly channelHandlers: ChannelBotHandlers;
+  private readonly sourceHandlers: SourceBotHandlers;
 
   constructor(private readonly ctx: BotContext) {
     this.panel = new PanelManager(ctx.api, ctx.users, ctx.logger);
@@ -119,6 +123,13 @@ export class BotRouter {
       channels: ctx.channels,
       plans: ctx.plans,
       uiTexts: ctx.uiTexts,
+    });
+    this.sourceHandlers = new SourceBotHandlers({
+      api: ctx.api,
+      logger: ctx.logger,
+      dialogs: this.dialogs,
+      channels: ctx.channels,
+      sources: ctx.sources,
     });
   }
 
@@ -372,6 +383,7 @@ export class BotRouter {
           parts[1] === 'tp' ||
           parts[1] === 'sg' ||
           parts[1] === 'pr')) ||
+      (route === 'src' && (parts[1] === 'ak' || parts[1] === 'c' || parts[1] === 'k')) ||
       ((route === 'adm' || route === 'admin') &&
         (parts[1] === 'us' ||
           parts[1] === 'ub' ||
@@ -414,6 +426,13 @@ export class BotRouter {
           break;
         case 'ch': {
           const res = await this.channelHandlers.handleUserChannelCallback(user, parts, tr);
+          view = res.view;
+          toast = res.toast;
+          alert = res.alert ?? false;
+          break;
+        }
+        case 'src': {
+          const res = await this.sourceHandlers.handleCallback(user, parts, tr);
           view = res.view;
           toast = res.toast;
           alert = res.alert ?? false;
@@ -826,6 +845,17 @@ export class BotRouter {
       );
       if (channelView) {
         await this.panel.render(user, chatId, channelView, { mode: 'fresh' });
+        return;
+      }
+      const sourceView = await this.sourceHandlers.handleDialogInput(
+        user,
+        chatId,
+        message,
+        dialog,
+        tr,
+      );
+      if (sourceView) {
+        await this.panel.render(user, chatId, sourceView, { mode: 'fresh' });
         return;
       }
 

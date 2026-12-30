@@ -485,6 +485,80 @@ export const en = {
     'One-time token (valid 30 min):\n<code>{token}</code>\n\n' +
     'The recipient must be a verified Telegram admin/creator of this channel to redeem it.',
 
+  // Phase 4 — Content Sources, Extraction, Credentials & Discovered Items
+  btn_ch_sources: '📡 Sources',
+  src_list_title: '📡 <b>Content Sources</b> — {title}',
+  src_list_summary: 'Sources: <code>{used} / {limit}</code> (Page {page}/{totalPages})',
+  src_list_empty:
+    'No content sources configured yet. Tap <b>Add Source</b> to connect an RSS feed, API, XML sitemap, or web page.',
+  btn_src_add: '➕ Add Source',
+  btn_src_items: '📰 Discovered Items',
+  src_kind_prompt:
+    '➕ <b>Add Content Source</b> — {title}\n\nSelect the type of content source to connect:',
+  btn_src_kind_rss: '📰 RSS / Atom Feed',
+  btn_src_kind_api: '🔌 JSON API',
+  btn_src_kind_sitemap: '🗺️ XML Sitemap',
+  btn_src_kind_html: '🌐 HTML Web Page',
+  src_add_url_prompt:
+    '🔗 <b>Add {kind} Source</b>\n\nSend the public <code>https://...</code> URL, or <code>Name | https://...</code>:',
+  src_created_ok: '✅ Source <b>{name}</b> added!',
+  src_status_active: '🟢 Active',
+  src_status_paused: '⏸️ Paused',
+  src_detail_body:
+    '📡 <b>{name}</b> (<code>{kind}</code>)\n' +
+    '• Channel: <b>{channel}</b>\n' +
+    '• URL: <code>{url}</code>\n' +
+    '• Status: {status} · Interval: <code>{interval}</code>\n' +
+    '• Full Article Fetch: {fullArticle} · Credentials: {creds}\n' +
+    '• Total Discovered: <code>{totalDiscovered}</code> · Last Poll: <code>{lastPolled}</code>',
+  src_error_box: '\n\n⚠️ <b>Last Error ({count}x):</b> {error}',
+  src_creds_set: '🔐 Encrypted',
+  src_creds_none: 'None',
+  btn_src_test: '🧪 Test Run',
+  btn_src_poll: '🔄 Poll Now',
+  btn_src_pause: '⏸️ Pause',
+  btn_src_activate: '▶️ Activate',
+  btn_src_interval: '⏱️ Every {interval}',
+  btn_src_full_article: '📄 Full Article: {state}',
+  btn_src_config: '⚙️ Extractor Rules',
+  btn_src_creds: '🔐 Credentials',
+  btn_src_delete: '🗑️ Delete',
+  btn_src_delete_confirm: '⚠️ Confirm Delete',
+  src_delete_confirm_prompt:
+    '🗑️ Delete source <b>{name}</b>?\n\nPreviously discovered items will remain in history, but this source will stop polling.',
+  src_deleted_ok: 'Source deleted.',
+  src_test_title: '🧪 <b>Source Test Run</b> — {name}',
+  src_test_summary:
+    '• HTTP: <code>{status}</code> · Latency: <code>{elapsedMs} ms</code>\n' +
+    '• Extracted: <code>{found}</code> · New: <code>{newCount}</code> · Already Seen: <code>{dupCount}</code>',
+  src_test_empty: 'No items matched this source configuration.',
+  src_test_warnings: '\n\n⚠️ <b>Warnings:</b>\n{warnings}',
+  src_poll_ok_toast: '✅ Poll done: +{inserted} new ({dups} duplicates).',
+  src_poll_not_modified: 'ℹ️ Source unchanged (HTTP 304).',
+  src_poll_err_toast: '⚠️ Poll failed: {error}',
+  src_config_prompt:
+    '⚙️ <b>Extractor Rules</b> — {name} (<code>{kind}</code>)\n\n' +
+    'Send one <code>key=value</code> per line (set value to <code>clear</code> to reset).\n' +
+    'Supported keys:\n' +
+    '• General: <code>maxItemsPerPoll</code>, <code>linkPattern</code>\n' +
+    '• JSON API: <code>itemsPath</code>, <code>titlePath</code>, <code>urlPath</code>, <code>bodyPath</code>, <code>imagePath</code>, <code>datePath</code>\n' +
+    '• HTML: <code>itemSelector</code>, <code>titleSelector</code>, <code>linkSelector</code>, <code>contentSelector</code>, <code>imageSelector</code>\n' +
+    '• Sitemap: <code>maxSubSitemaps</code>',
+  src_config_saved: '✅ Extractor rules updated.',
+  src_creds_prompt:
+    '🔐 <b>Encrypted Source Credentials</b> — {name}\n\n' +
+    'Credentials are encrypted with AES-256-GCM bound to your channel. Your message will be deleted immediately after saving.\n\n' +
+    'Send one of:\n' +
+    '• <code>bearer YOUR_TOKEN</code>\n' +
+    '• <code>header X-API-Key: YOUR_KEY</code>\n' +
+    '• <code>basic username:password</code>\n' +
+    '• <code>clear</code> (remove credentials)',
+  src_creds_saved: '🔐 Credentials encrypted and saved.',
+  src_creds_cleared: 'Credentials removed.',
+  src_items_title: '📰 <b>Discovered Items</b> — {title}',
+  src_items_summary: 'Total: <code>{total}</code> (Page {page}/{totalPages})',
+  src_items_empty: 'No items discovered yet. Run a poll on one of your sources to fetch content.',
+
   // Guards & errors
   banned_notice: '⛔ Your account has been suspended.\n{reason}',
   banned_no_reason: 'Contact support if you believe this is a mistake.',

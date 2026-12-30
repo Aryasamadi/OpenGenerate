@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { generateTgcloudSchema } from '@opengenerate/core';
+import { generateTgcloudSchema, SecretBox } from '@opengenerate/core';
 import { build } from 'esbuild';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -52,11 +52,15 @@ export async function buildTgCloudTarget(
   // 4. Emit build-time config (tgcloud does not yet have a secrets/env API).
   const superAdminIds = parseSuperAdminIds(env.SUPER_ADMIN_IDS);
   const logLevel = env.LOG_LEVEL ?? 'info';
+  const encryptionKey = env.ENCRYPTION_KEY?.trim() || undefined;
+  if (encryptionKey) {
+    SecretBox.fromBase64Key(encryptionKey); // fail fast on malformed key
+  }
   writeFileSync(
     join(tgDir, 'lib', 'runtime.js'),
     [
       "import { createTgCloudApp } from './adapter.js';",
-      `const CONFIG = ${JSON.stringify({ superAdminIds, logLevel })};`,
+      `const CONFIG = ${JSON.stringify({ superAdminIds, logLevel, encryptionKey })};`,
       'let cached = null;',
       'export function getApp() {',
       '  if (!cached) cached = createTgCloudApp(CONFIG);',
@@ -116,7 +120,7 @@ export async function buildTgCloudTarget(
     'utf8',
   );
 
-  // 6. Flat tasks/ — bounded job pump + hourly maintenance.
+  // 6. Flat tasks/ — bounded job pump + due source scheduling + hourly maintenance.
   writeFileSync(
     join(tgDir, 'tasks', 'pump.js'),
     [
@@ -124,7 +128,9 @@ export async function buildTgCloudTarget(
       "import { getApp } from '../lib/runtime.js';",
       'const BATCH_SIZE = 5;',
       'export default async function () {',
-      '  const res = await getApp().tickJobs({ batchSize: BATCH_SIZE, leaseSeconds: 90 });',
+      '  const app = getApp();',
+      '  await app.scheduleDueSources();',
+      '  const res = await app.tickJobs({ batchSize: BATCH_SIZE, leaseSeconds: 90 });',
       '  if (res.claimed >= BATCH_SIZE) {',
       "    await tasks.enqueue('pump', {});",
       '  }',

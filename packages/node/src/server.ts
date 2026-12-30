@@ -270,12 +270,17 @@ export class WorkerLoop implements JobKicker {
 
   private async run(app: OpenGenerateApp): Promise<void> {
     let lastMaint = 0;
+    let lastSourcePoll = 0;
     while (this.running) {
       try {
         const now = Math.floor(Date.now() / 1000);
         if (now - lastMaint >= 3600) {
           await app.scheduleMaintenance();
           lastMaint = now;
+        }
+        if (now - lastSourcePoll >= 60) {
+          await app.scheduleDueSources();
+          lastSourcePoll = now;
         }
         const res = await app.tickJobs({ batchSize: 10, leaseSeconds: 120 });
         if (res.claimed > 0) {
