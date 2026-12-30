@@ -1,0 +1,102 @@
+# ChannelPilot
+
+An open-source, AI-powered Telegram content automation and publishing platform built from a single, runtime-agnostic TypeScript core.
+
+> **Status:** Phase 0 (Foundation) — core domain architecture, dialect-neutral storage & migrations, durable lease-based job queue, edit-in-place Telegram panel UI (English & Persian), self-hosted Node.js 22 / Docker runtime (SQLite & PostgreSQL), and Telegram Serverless (`tgcloud`) bundler with automated stripped-isolate portability tests.
+
+---
+
+## Architecture
+
+```
+packages/
+  core/      Runtime-agnostic domain, schema/DDL, job queue, i18n, edit-in-place bot router, WebCrypto SecretBox
+  node/      Self-hosted Node.js 22 runtime: SQLite (node:sqlite) & PostgreSQL drivers, HTTP/webhook/polling, worker loop, CLI
+  tgcloud/   Telegram Serverless adapter & esbuild bundler → ready-to-push tgcloud/ + tgcloud.jsonc
+```
+
+`packages/core` is type-checked **without** Node.js or DOM globals (`tsconfig.json` exposes only ES2023 + `crypto.subtle`, `TextEncoder`, `TextDecoder`, `Intl`, `console`) and verified in CI inside a stripped V8 sandbox. That guarantees every feature added to core runs on both self-hosted servers and Telegram Serverless.
+
+---
+
+## Quick Start (Docker / VPS)
+
+```bash
+cp .env.example .env
+# Generate a 256-bit encryption key and fill BOT_TOKEN + SUPER_ADMIN_IDS in .env
+docker compose up -d --build
+```
+
+- **Default database:** zero-ops SQLite stored on the `bot-data` volume (WAL mode, online `VACUUM INTO` backups).
+- **Scale-out database:** start with the bundled PostgreSQL profile:
+
+  ```bash
+  DATABASE_URL=postgres://channelpilot:changeme@postgres:5432/channelpilot \
+    docker compose --profile postgres up -d --build
+  ```
+- **Health endpoint:** `GET http://127.0.0.1:3000/healthz`
+
+## Local Development
+
+Requirements: Node.js ≥ 22.13, `pnpm` 10+.
+
+```bash
+pnpm install
+cp .env.example .env        # set BOT_TOKEN and SUPER_ADMIN_IDS
+pnpm --filter @channel-pilot/node exec tsx src/cli.ts keygen   # paste into ENCRYPTION_KEY
+pnpm dev
+```
+
+Useful commands:
+
+- `pnpm typecheck` — runs isolate-strict core check + Node/test check
+- `pnpm test` — runs unit, integration, and stripped-isolate portability tests
+- `pnpm lint` — Biome lint + format check
+- `pnpm build` — builds both `packages/node/dist/cli.js` and `packages/tgcloud/tgcloud-out/`
+
+## Deploying to Telegram Serverless (`tgcloud`)
+
+1. Enable Serverless for your bot in `@BotFather` (note: Telegram Serverless is currently in gated early access).
+2. Build the `tgcloud` bundle:
+
+   ```bash
+   SUPER_ADMIN_IDS=123456789 pnpm build:tgcloud
+   ```
+3. Deploy from `packages/tgcloud/tgcloud-out/`:
+
+   ```bash
+   cd packages/tgcloud/tgcloud-out
+   npx tgcloud login
+   npx tgcloud push
+   npx tgcloud migrate
+   ```
+
+### Honest Platform Limitations on Telegram Serverless
+
+Because Telegram Serverless runs in a restricted V8 isolate (verified against `core.telegram.org/bots/serverless`, CLI 0.3.0), deployments there carry genuine trade-offs documented in [ADR-0002](docs/adr/0002-telegram-serverless-constraints.md):
+
+- **Undocumented resource ceilings:** Telegram has not published CPU, wall-clock, or SQLite size limits; treat Serverless as suitable for small-to-medium deployments and use Docker/VPS + PostgreSQL for large multi-tenant installs.
+- **No runtime secrets/env API yet:** build-time config is emitted into `tgcloud/lib/runtime.js` (git-ignored). Anyone holding the bot's `tgcloud` CLI token can inspect deployed modules.
+- **No `AbortController`:** slow outbound HTTP/AI requests cannot be cancelled from user code; recovery relies on platform timeouts and job lease expiry.
+- **No incoming public webhooks:** all ingress is Telegram updates (and Mini App endpoints).
+
+---
+
+## Roadmap
+
+- **Phase 0 (Done):** Monorepo, OSS governance, dialect-neutral schema & migrator, durable lease-based job queue, WebCrypto `SecretBox`, edit-in-place panel UI (`en`/`fa`), Node/Docker runtime, Telegram Serverless bundler, CI & portability guard.
+- **Phase 1:** Full user management, RBAC, ban/unban UI, audit log viewer, dynamic i18n overrides.
+- **Phase 2:** Subscription plans, quotas, atomic single-statement wallet ledger, Telegram Stars checkout & refunds, promo codes, referrals, optional manual-receipt module (off by default, with Telegram policy warning).
+- **Phase 3:** Channel registration, ownership & bot-permission verification, multi-channel workspace, one-time transfer/recovery tokens.
+- **Phase 4:** Content ingestion (RSS/Atom, JSON API, XML sitemaps, configurable HTML extraction), source test-run, deduplication.
+- **Phase 5:** Multi-provider AI infrastructure (OpenAI-compatible, Anthropic, Gemini), BYOK private providers, circuit breakers, budgets, health reporting.
+- **Phase 6:** Content processing pipeline, channel rules/formatting, manual review & auto-publish queues, schedules & quiet hours, `uncertain` publish recovery.
+- **Phase 7:** Linked discussion-group AI Q&A with post context and quotas.
+- **Phase 8:** Super-admin operations (announcements, mandatory membership, health/queue monitoring, stats).
+- **Phase 9:** Load testing, backup/restore/export CLI, security audit, v1.0.0 release.
+
+---
+
+## License
+
+Licensed under the **GNU Affero General Public License v3.0** (`AGPL-3.0-only`). See [LICENSE](LICENSE).

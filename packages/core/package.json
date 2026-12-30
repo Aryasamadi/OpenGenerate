@@ -1,0 +1,15 @@
+{
+  "name": "@channel-pilot/core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Runtime-agnostic domain, storage, jobs and bot logic. Must only use APIs available in the Telegram Serverless V8 isolate.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@grammyjs/types": "^3.22.0",
+    "zod": "^4.6.7"
+  }
+}

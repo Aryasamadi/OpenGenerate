@@ -1,0 +1,23 @@
+{
+  "name": "@channel-pilot/node",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Self-hosted Node.js 22 runtime (Docker / VPS / Kubernetes) for ChannelPilot.",
+  "scripts": {
+    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node22 --packages=external --sourcemap --outfile=dist/cli.js",
+    "dev": "tsx src/cli.ts start",
+    "start": "node dist/cli.js start",
+    "migrate": "tsx src/cli.ts migrate"
+  },
+  "dependencies": {
+    "@channel-pilot/core": "workspace:*",
+    "@grammyjs/types": "^3.22.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

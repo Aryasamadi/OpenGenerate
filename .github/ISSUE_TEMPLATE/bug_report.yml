@@ -1,0 +1,28 @@
+name: Bug Report
+description: Report a bug in ChannelPilot
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Deployment Runtime
+      options:
+        - Docker / VPS (SQLite)
+        - Docker / VPS (PostgreSQL)
+        - Telegram Serverless (tgcloud)
+        - Local Node.js
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+    validations:
+      required: true

@@ -1,0 +1,15 @@
+{
+  "name": "@channel-pilot/tgcloud",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Telegram Serverless (tgcloud) adapter and bundler for ChannelPilot.",
+  "scripts": {
+    "build": "tsx src/build.ts"
+  },
+  "dependencies": {
+    "@channel-pilot/core": "workspace:*",
+    "@grammyjs/types": "^3.22.0"
+  }
+}
