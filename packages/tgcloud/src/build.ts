@@ -130,6 +130,7 @@ export async function buildTgCloudTarget(
       'export default async function () {',
       '  const app = getApp();',
       '  await app.scheduleDueSources();',
+      '  await app.schedulePipeline();',
       '  const res = await app.tickJobs({ batchSize: BATCH_SIZE, leaseSeconds: 90 });',
       '  if (res.claimed >= BATCH_SIZE) {',
       "    await tasks.enqueue('pump', {});",

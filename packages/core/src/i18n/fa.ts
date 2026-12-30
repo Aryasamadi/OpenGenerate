@@ -653,6 +653,57 @@ export const fa: MessageCatalog = {
   ai_health_providers_hdr: '\n\n<b>ارائه‌دهندگان عمومی:</b>',
   ai_health_no_providers: '\n\n<i>هنوز ارائه‌دهنده عمومی ثبت نشده است.</i>',
 
+  // فاز ۶ — پردازش محتوا، صف بررسی، ساعات سکوت و انتشار
+  btn_ch_posts: '📝 پست‌ها و صف بررسی',
+  btn_ch_e2e: '🧪 تست کامل پایپلاین',
+  btn_src_process_pending: '⚡ پردازش مطالب جدید',
+  pip_list_title: '📝 <b>پست‌ها و صف بررسی</b> — {title}',
+  pip_list_summary:
+    '⏳ در انتظار: <code>{pending}</code> · 🕒 زمان‌بندی‌شده: <code>{scheduled}</code> · ✅ منتشرشده: <code>{published}</code> · ⚠️ ناموفق: <code>{failed}</code>',
+  pip_list_empty: 'هنوز پستی در این بخش وجود ندارد.',
+  pip_tab_pending: '⏳ بررسی',
+  pip_tab_scheduled: '🕒 زمان‌بندی',
+  pip_tab_published: '✅ منتشرشده',
+  pip_tab_failed: '⚠️ ناموفق',
+  pip_tab_trash: '🗑️ حذف/رد',
+  pip_detail_meta:
+    '📝 <b>پست #{id}</b> — <b>{channel}</b>\n' +
+    '• وضعیت: <b>{status}</b> · امتیاز ارتباط: <code>{score}%</code> · دسته: <code>{category}</code>\n' +
+    '• رسانه: <code>{media}</code> · مدل AI: <code>{model}</code> · زمان انتشار: <code>{sched}</code>',
+  pip_detail_ad_flag: '\n• تشخیص تبلیغ: ⚠️ پرچم‌گذاری‌شده ({reason})',
+  pip_detail_tg_msg: '\n• شناسه پیام تلگرام: <code>{msgId}</code>',
+  pip_detail_err_box: '\n\n⚠️ <b>توضیح / خطا:</b> {error}',
+  pip_detail_preview_hdr: '\n\n——— <b>پیش‌نمایش پست</b> ———\n',
+  btn_pip_approve: '✅ تأیید و زمان‌بندی',
+  btn_pip_publish_now: '🚀 انتشار فوری',
+  btn_pip_edit: '✏️ ویرایش متن',
+  btn_pip_reject: '❌ رد کردن',
+  btn_pip_delete: '🗑️ حذف',
+  btn_pip_recover: '♻️ بازیابی به صف بررسی',
+  btn_pip_retry: '🔄 تلاش مجدد انتشار',
+  pip_edit_prompt:
+    '✏️ <b>ویرایش متن پست #{id}</b>\n\nمتن جدید پست را ارسال کنید (تگ‌های HTML تلگرام مانند <code>&lt;b&gt;</code>، <code>&lt;i&gt;</code> و <code>&lt;a&gt;</code> پشتیبانی می‌شوند). هشتگ‌ها، لینک منبع و امضای کانال خودکار حفظ می‌شوند:',
+  pip_edited_ok: '✅ متن پست ویرایش شد.',
+  pip_approved_sched: '✅ پست تأیید و برای انتشار زمان‌بندی شد.',
+  pip_published_ok: '🚀 پست با موفقیت در کانال منتشر شد (پیام #{msgId})!',
+  pip_rescheduled_toast: '🕒 به دلیل ساعات سکوت یا محدودیت تلگرام زمان‌بندی مجدد شد.',
+  pip_uncertain_toast:
+    '⚠️ وضعیت انتشار به علت خطای شبکه نامشخص است — قبل از تلاش مجدد کانال را بررسی کنید!',
+  pip_publish_fail_toast: '❌ خطا در انتشار: {error}',
+  pip_rejected_ok: 'پست رد شد.',
+  pip_deleted_ok: 'پست به سطل زباله منتقل شد (قابل بازیابی).',
+  pip_recovered_ok: '♻️ پست به صف بررسی بازیابی شد.',
+  pip_process_done_toast:
+    '⚡ {processed} مطلب پردازش شد: {pending} در صف بررسی، {scheduled} زمان‌بندی‌شده، {rejected} فیلترشده.',
+  pip_e2e_title: '🧪 <b>نتیجه تست کامل پایپلاین (E2E)</b> — {title}',
+  pip_e2e_meta:
+    '• منبع: <b>{source}</b> · مدل: <code>{model}</code> · تأخیر: <code>{latencyMs} ms</code>\n' +
+    '• دسته: <code>{category}</code> · امتیاز ارتباط: <code>{score}%</code> (حداقل <code>{minScore}%</code>)\n' +
+    '• تبلیغ: {adFlag} · تصمیم سیستم: <b>{decision}</b>\n' +
+    '<i>(تست آزمایشی — هیچ پستی در کانال منتشر نشد.)</i>',
+  pip_e2e_pass: '✅ تأیید برای انتشار / صف بررسی',
+  pip_e2e_filter: '🚫 فیلتر خواهد شد',
+
   banned_notice: '⛔ حساب کاربری شما مسدود شده است.\n{reason}',
   banned_no_reason: 'در صورت اشتباه با پشتیبانی تماس بگیرید.',
   dialog_cancelled: 'عملیات لغو شد.',

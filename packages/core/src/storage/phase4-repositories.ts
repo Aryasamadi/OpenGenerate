@@ -501,6 +501,62 @@ export class ContentItemRepository {
     return row ? toContentItem(row) : null;
   }
 
+  /** Atomically transition a discovered item into processing (prevents duplicate AI spend under concurrency). */
+  async claimForProcessing(id: number): Promise<ContentItem | null> {
+    const now = this.clock.now();
+    const res = await this.db.run(
+      `UPDATE content_items
+          SET status = 'processing', updated_at = ?
+        WHERE id = ? AND status = 'discovered'
+        RETURNING *`,
+      [now, id],
+    );
+    return res.rows[0] ? toContentItem(res.rows[0] as unknown as ContentItemRow) : null;
+  }
+
+  async setStatus(id: number, status: ContentItemStatus): Promise<void> {
+    await this.db.run('UPDATE content_items SET status = ?, updated_at = ? WHERE id = ?', [
+      status,
+      this.clock.now(),
+      id,
+    ]);
+  }
+
+  async listPendingForProcessing(limit = 20): Promise<ContentItem[]> {
+    const rows = await this.db.all<ContentItemRow>(
+      `SELECT ci.* FROM content_items ci
+       INNER JOIN channels c ON c.id = ci.channel_id
+       WHERE ci.status = 'discovered'
+         AND c.status = 'active'
+       ORDER BY ci.discovered_at ASC, ci.id ASC
+       LIMIT ?`,
+      [limit],
+    );
+    return rows.map(toContentItem);
+  }
+
+  async listPendingByChannel(channelId: number, limit = 10): Promise<ContentItem[]> {
+    const rows = await this.db.all<ContentItemRow>(
+      `SELECT * FROM content_items
+        WHERE channel_id = ? AND status = 'discovered'
+        ORDER BY discovered_at ASC, id ASC
+        LIMIT ?`,
+      [channelId, limit],
+    );
+    return rows.map(toContentItem);
+  }
+
+  async getLatestByChannel(channelId: number): Promise<ContentItem | null> {
+    const row = await this.db.get<ContentItemRow>(
+      `SELECT * FROM content_items
+        WHERE channel_id = ? AND status <> 'duplicate'
+        ORDER BY discovered_at DESC, id DESC
+        LIMIT 1`,
+      [channelId],
+    );
+    return row ? toContentItem(row) : null;
+  }
+
   async listByChannel(
     channelId: number,
     status: 'all' | ContentItemStatus = 'all',

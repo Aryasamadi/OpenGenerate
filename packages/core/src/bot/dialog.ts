@@ -40,6 +40,7 @@ export type DialogState =
   | { kind: 'ai_edit_key'; providerId: number }
   | { kind: 'ai_model_search'; providerId: number }
   | { kind: 'ai_model_manual'; providerId: number }
+  | { kind: 'post_edit_body'; postId: number }
   | { kind: 'admin_user_search' }
   | { kind: 'admin_ban_reason'; targetUserId: number }
   | { kind: 'admin_wallet_adjust'; targetUserId: number }

@@ -280,6 +280,7 @@ export class WorkerLoop implements JobKicker {
         }
         if (now - lastSourcePoll >= 60) {
           await app.scheduleDueSources();
+          await app.schedulePipeline();
           lastSourcePoll = now;
         }
         const res = await app.tickJobs({ batchSize: 10, leaseSeconds: 120 });

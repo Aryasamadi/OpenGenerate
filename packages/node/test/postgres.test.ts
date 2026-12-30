@@ -282,6 +282,41 @@ describe.skipIf(!PG_URL)('PostgreSQL driver contract (Phase 0 + Phase 1)', () =>
       expect(exec.text).toBe('PG16 AI OK');
       const health = await aiApp.ai.getHealthReport(1001);
       expect(health.usage24h.okRequests).toBeGreaterThanOrEqual(1);
+
+      // Phase 6: 10-way concurrent atomic claimForPublish race & publishing on PostgreSQL 16
+      const pgItem = (await srcApp.sources.listChannelItems(recipientUid, reg.channel.id))
+        .items[0]!;
+      const createdPost = await aiApp.posts.createIfAbsent({
+        channelId: reg.channel.id,
+        contentItemId: pgItem.id,
+        status: 'scheduled',
+        title: 'PG16 Race Post',
+        bodyHtml: 'Atomic publish claim test on Postgres 16.',
+        summary: 'Summary',
+        category: 'Tech',
+        hashtags: ['#PG16'],
+        relevanceScore: 95,
+        isAd: false,
+        adReason: null,
+        mediaType: null,
+        mediaUrl: null,
+        sourceUrl: pgItem.canonicalUrl,
+        renderedHtml: '<b>PG16 Race Post</b>\n\nAtomic publish claim test on Postgres 16.',
+        scheduledFor: clock.now(),
+        aiProviderId: pgProv.id,
+        aiModelId: 'deepseek-chat:free',
+      });
+      expect(createdPost.created).toBe(true);
+
+      const pubClaimRace = await Promise.all(
+        Array.from({ length: 10 }, () => aiApp.posts.claimForPublish(createdPost.post.id)),
+      );
+      expect(pubClaimRace.filter((r) => r !== null)).toHaveLength(1);
+      expect(pubClaimRace.filter((r) => r === null)).toHaveLength(9);
+
+      await aiApp.posts.markPublished(createdPost.post.id, 77701);
+      const foundByTg = await aiApp.posts.getByChannelAndTelegramMessageId(reg.channel.id, 77701);
+      expect(foundByTg?.id).toBe(createdPost.post.id);
     } finally {
       await db.close();
     }

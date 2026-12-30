@@ -107,6 +107,10 @@ export function renderChannelDetail(ch: Channel, tr: Translator, banner?: string
 
   const rows: InlineKeyboardButton[][] = [
     [
+      inlineButton(tr('btn_ch_posts'), `pip:l:${ch.id}:p:1`),
+      inlineButton(tr('btn_ch_e2e'), `pip:e2e:${ch.id}`),
+    ],
+    [
       inlineButton(tr('btn_ch_sources'), `src:l:${ch.id}:1`),
       inlineButton(tr('btn_ch_ai'), `ai:cl:${ch.id}:1`),
     ],

@@ -670,6 +670,56 @@ export const en = {
   ai_health_providers_hdr: '\n\n<b>Public Providers:</b>',
   ai_health_no_providers: '\n\n<i>No public providers registered yet.</i>',
 
+  // Phase 6 — Content Processing, Review Queue, Quiet Hours & Publishing Pipeline
+  btn_ch_posts: '📝 Posts & Review',
+  btn_ch_e2e: '🧪 E2E Pipeline Test',
+  btn_src_process_pending: '⚡ Process Discovered',
+  pip_list_title: '📝 <b>Posts &amp; Review Queue</b> — {title}',
+  pip_list_summary:
+    '⏳ Pending: <code>{pending}</code> · 🕒 Scheduled: <code>{scheduled}</code> · ✅ Published: <code>{published}</code> · ⚠️ Failed: <code>{failed}</code>',
+  pip_list_empty: 'No posts in this tab yet.',
+  pip_tab_pending: '⏳ Pending',
+  pip_tab_scheduled: '🕒 Sched',
+  pip_tab_published: '✅ Pub',
+  pip_tab_failed: '⚠️ Failed',
+  pip_tab_trash: '🗑️ Trash',
+  pip_detail_meta:
+    '📝 <b>Post #{id}</b> — <b>{channel}</b>\n' +
+    '• Status: <b>{status}</b> · Score: <code>{score}%</code> · Cat: <code>{category}</code>\n' +
+    '• Media: <code>{media}</code> · Model: <code>{model}</code> · Schedule: <code>{sched}</code>',
+  pip_detail_ad_flag: '\n• Ad Check: ⚠️ Flagged ({reason})',
+  pip_detail_tg_msg: '\n• Telegram Msg ID: <code>{msgId}</code>',
+  pip_detail_err_box: '\n\n⚠️ <b>Note / Error:</b> {error}',
+  pip_detail_preview_hdr: '\n\n——— <b>Post Preview</b> ———\n',
+  btn_pip_approve: '✅ Approve & Schedule',
+  btn_pip_publish_now: '🚀 Publish Now',
+  btn_pip_edit: '✏️ Edit Body',
+  btn_pip_reject: '❌ Reject',
+  btn_pip_delete: '🗑️ Delete',
+  btn_pip_recover: '♻️ Recover to Review',
+  btn_pip_retry: '🔄 Retry Publish',
+  pip_edit_prompt:
+    '✏️ <b>Edit Post #{id} Body</b>\n\nSend the updated post body (supports Telegram HTML: <code>&lt;b&gt;</code>, <code>&lt;i&gt;</code>, <code>&lt;code&gt;</code>, <code>&lt;a&gt;</code>). Hashtags, source link &amp; signature are preserved automatically:',
+  pip_edited_ok: '✅ Post body updated.',
+  pip_approved_sched: '✅ Approved & scheduled for publishing.',
+  pip_published_ok: '🚀 Published to channel (Msg #{msgId})!',
+  pip_rescheduled_toast: '🕒 Rescheduled due to quiet hours or rate limit.',
+  pip_uncertain_toast: '⚠️ Delivery uncertain after network error — check channel before retrying!',
+  pip_publish_fail_toast: '❌ Publish failed: {error}',
+  pip_rejected_ok: 'Post rejected.',
+  pip_deleted_ok: 'Post moved to trash (recoverable).',
+  pip_recovered_ok: '♻️ Post recovered to Review Queue.',
+  pip_process_done_toast:
+    '⚡ Processed {processed}: {pending} review, {scheduled} scheduled, {rejected} filtered.',
+  pip_e2e_title: '🧪 <b>End-to-End Pipeline Test</b> — {title}',
+  pip_e2e_meta:
+    '• Source: <b>{source}</b> · Model: <code>{model}</code> · Latency: <code>{latencyMs} ms</code>\n' +
+    '• Category: <code>{category}</code> · Relevance: <code>{score}%</code> (min <code>{minScore}%</code>)\n' +
+    '• Ad Flag: {adFlag} · Decision: <b>{decision}</b>\n' +
+    '<i>(Dry-run only — nothing was published to Telegram.)</i>',
+  pip_e2e_pass: '✅ Would Publish / Queue',
+  pip_e2e_filter: '🚫 Would Be Filtered Out',
+
   // Guards & errors
   banned_notice: '⛔ Your account has been suspended.\n{reason}',
   banned_no_reason: 'Contact support if you believe this is a mistake.',

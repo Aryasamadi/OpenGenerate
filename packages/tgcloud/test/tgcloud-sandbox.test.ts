@@ -164,9 +164,27 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
               text: async () =>
                 JSON.stringify({
                   candidates: [
-                    { content: { parts: [{ text: 'Isolate AI OK' }] }, finishReason: 'STOP' },
+                    {
+                      content: {
+                        parts: [
+                          {
+                            text: JSON.stringify({
+                              title: 'Isolate Published Headline',
+                              body: 'Processed and published completely inside stripped V8 isolate.',
+                              summary: 'Isolate E2E summary.',
+                              category: 'Serverless',
+                              hashtags: ['OpenGenerate'],
+                              relevance_score: 95,
+                              is_ad: false,
+                              ad_reason: null,
+                            }),
+                          },
+                        ],
+                      },
+                      finishReason: 'STOP',
+                    },
                   ],
-                  usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 4 },
+                  usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 12 },
                 }),
               json: async () => ({}),
             };
@@ -228,8 +246,14 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
           handleUpdate: (u: unknown) => Promise<{ deduplicated: boolean }>;
           tickJobs: (opts?: unknown) => Promise<{ completed: number }>;
           scheduleDueSources: () => Promise<number>;
+          schedulePipeline: () => Promise<{ processJobs: number; publishJobs: number }>;
           channels: {
             registerChannel: (uid: number, chatId: number) => Promise<{ channel: { id: number } }>;
+            updatePublishingSettings: (
+              uid: number,
+              cid: number,
+              patch: unknown,
+            ) => Promise<unknown>;
           };
           sources: {
             createSource: (uid: number, cid: number, input: unknown) => Promise<{ id: number }>;
@@ -247,6 +271,15 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
             ) => Promise<{ page: { items: Array<{ id: string; catalogIndex: number }> } }>;
             toggleCatalogModel: (uid: number, pid: number, idx: number) => Promise<unknown>;
             complete: (opts: unknown) => Promise<{ text: string }>;
+          };
+          pipeline: {
+            listChannelPosts: (
+              uid: number,
+              cid: number,
+              filter: string,
+            ) => Promise<{
+              page: { total: number; items: Array<{ status: string; title: string }> };
+            }>;
           };
         };
       };
@@ -403,9 +436,9 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
         },
       });
 
-      // 7. Phase 4: RSS ingestion + AES-256-GCM Basic Auth + URL canonicalization + source.poll job
-      //    inside the stripped V8 isolate (URL, Buffer, btoa, fetch, AbortController are all undefined!)
-      // Re-enable global automation (step 4 toggled it off) before scheduling sources
+      // 7. Phase 4 + 5 + 6: Full automated pipeline inside the stripped V8 isolate!
+      //    (URL, Buffer, btoa, fetch, AbortController are ALL undefined!)
+      // Re-enable global automation (step 4 toggled it off)
       await app.handleUpdate({
         update_id: 13,
         callback_query: {
@@ -416,24 +449,8 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
           message: { message_id: 500, date: 1_700_000_006, chat: { id: 99, type: 'private' } },
         },
       });
-      const regCh = await app.channels.registerChannel(99, -100555666);
-      await app.sources.createSource(99, regCh.channel.id, {
-        name: 'Serverless RSS',
-        kind: 'rss',
-        url: 'https://serverless.example.com/feed.xml',
-        credentials: { authType: 'basic', username: 'user', password: 'pass' },
-      });
-      expect(await app.scheduleDueSources()).toBe(1);
 
-      // 8. Pump runs inside the same stripped isolate and completes both ping & source.poll jobs
-      const res = await app.tickJobs({ batchSize: 5, leaseSeconds: 90 });
-      expect(res.completed).toBe(2);
-
-      const discovered = await app.sources.listChannelItems(99, regCh.channel.id);
-      expect(discovered.total).toBe(1);
-      expect(discovered.items[0]?.title).toBe('Isolate RSS Item');
-
-      // 9. Phase 5: Custom-Base-URL Gemini provider (optional model) + remote model search + completion inside stripped V8 isolate
+      // Configure Custom-Base-URL Gemini provider (optional model) + remote search + enable model
       const svProv = await app.ai.createProvider(99, {
         scope: 'public',
         name: 'Serverless Gemini Mirror',
@@ -444,13 +461,45 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       const svCatalog = await app.ai.browseProviderModels(99, svProv.id, { query: 'flash' });
       expect(svCatalog.page.items[0]?.id).toBe('gemini-2.5-flash');
       await app.ai.toggleCatalogModel(99, svProv.id, svCatalog.page.items[0]!.catalogIndex);
-      const svReply = await app.ai.complete({
-        operation: 'process',
-        messages: [{ role: 'user', content: 'Hello isolate!' }],
-      });
-      expect(svReply.text).toBe('Isolate AI OK');
 
-      // Verify schema.js contains all Phase 1–5 tables and zero foreign keys
+      // Register auto-publish channel & RSS source with encrypted Basic Auth
+      const regCh = await app.channels.registerChannel(99, -100555666);
+      await app.channels.updatePublishingSettings(99, regCh.channel.id, {
+        publishMode: 'auto',
+        timezone: 'UTC',
+      });
+      await app.sources.createSource(99, regCh.channel.id, {
+        name: 'Serverless RSS',
+        kind: 'rss',
+        url: 'https://serverless.example.com/feed.xml',
+        credentials: { authType: 'basic', username: 'user', password: 'pass' },
+      });
+      expect(await app.scheduleDueSources()).toBe(1);
+
+      // 8. Pump executes system.ping -> source.poll -> item.process -> post.publish end-to-end!
+      let totalCompleted = 0;
+      for (let i = 0; i < 5; i++) {
+        await app.schedulePipeline();
+        const t = await app.tickJobs({ batchSize: 10, leaseSeconds: 90 });
+        totalCompleted += t.completed;
+        if (t.completed === 0) break;
+      }
+      expect(totalCompleted).toBeGreaterThanOrEqual(4);
+
+      const discovered = await app.sources.listChannelItems(99, regCh.channel.id);
+      expect(discovered.total).toBe(1);
+      expect(discovered.items[0]?.title).toBe('Isolate RSS Item');
+
+      const published = await app.pipeline.listChannelPosts(99, regCh.channel.id, 'published');
+      expect(published.page.total).toBe(1);
+      expect(published.page.items[0]?.title).toBe('Isolate Published Headline');
+      expect(
+        apiCalls.some(
+          (c) => c.method === 'sendMessage' && Number(c.params?.chat_id) === -100555666,
+        ),
+      ).toBe(true);
+
+      // Verify schema.js contains all Phase 1–6 tables and zero foreign keys
       const tgSchema = readFileSync(join(outDir, 'tgcloud/schema.js'), 'utf8');
       expect(tgSchema).toContain("export const supportTickets = table('support_tickets'");
       expect(tgSchema).toContain("export const mandatoryChannels = table('mandatory_channels'");
@@ -466,6 +515,7 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       expect(tgSchema).toContain("export const aiProviders = table('ai_providers'");
       expect(tgSchema).toContain("export const aiModels = table('ai_models'");
       expect(tgSchema).toContain("export const aiUsageLogs = table('ai_usage_logs'");
+      expect(tgSchema).toContain("export const posts = table('posts'");
       expect(tgSchema).not.toContain('.references(');
 
       rawDb.close();

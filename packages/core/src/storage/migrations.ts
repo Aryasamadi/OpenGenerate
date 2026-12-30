@@ -632,6 +632,52 @@ export const migrations: Migration[] = [
       ),
     ],
   },
+  {
+    id: '0007_phase6_processing_publishing',
+    steps: [
+      createTable(
+        table(
+          'posts',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('channel_id').notNull(),
+            col.integer('content_item_id').notNull(),
+            col.text('status').notNull().default('pending_review'), // pending_review | approved | scheduled | publishing | published | uncertain | rejected | deleted | failed
+            col.text('title').notNull(),
+            col.text('body_html').notNull(),
+            col.text('summary'),
+            col.text('category'),
+            col.text('hashtags').notNull().default('[]'), // JSON string[]
+            col.integer('relevance_score').notNull().default(0),
+            col.integer('is_ad').notNull().default(0),
+            col.text('ad_reason'),
+            col.text('media_type'), // photo | video | NULL
+            col.text('media_url'),
+            col.text('source_url'),
+            col.text('rendered_html').notNull(),
+            col.integer('scheduled_for'),
+            col.integer('published_at'),
+            col.integer('telegram_message_id'),
+            col.integer('publish_attempts').notNull().default(0),
+            col.text('last_error'),
+            col.integer('ai_provider_id'),
+            col.text('ai_model_id'),
+            col.integer('reviewed_by'),
+            col.integer('reviewed_at'),
+            col.text('previous_status'),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            uniqueIndex('uq_posts_channel_item', ['channel_id', 'content_item_id']),
+            index('idx_posts_channel_status', ['channel_id', 'status', 'created_at']),
+            index('idx_posts_due_publish', ['status', 'scheduled_for']),
+            index('idx_posts_channel_tg_msg', ['channel_id', 'telegram_message_id']),
+          ],
+        ),
+      ),
+    ],
+  },
 ];
 
 /** Fold migrations into the current schema. Throws on inconsistent history. */

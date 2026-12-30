@@ -223,6 +223,9 @@ export function renderDiscoveredItems(
   }
 
   const rows: InlineKeyboardButton[][] = [];
+  if (page.total > 0) {
+    rows.push([inlineButton(tr('btn_src_process_pending'), `pip:proc:${channel.id}`)]);
+  }
   const nav = paginationRow(
     page.page,
     page.totalPages,

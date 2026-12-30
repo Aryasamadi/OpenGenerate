@@ -44,6 +44,10 @@ export {
   type ScreenView,
   urlButton,
 } from './bot/panel.js';
+export {
+  PipelineBotHandlers,
+  type PipelineHandlerDeps,
+} from './bot/pipeline-handlers.js';
 export { type BotContext, BotRouter } from './bot/router.js';
 export {
   parseConfigPatchInput,
@@ -124,6 +128,26 @@ export {
   type TickResult,
 } from './jobs/runner.js';
 export { createConsoleLogger, redact } from './logging.js';
+export {
+  type AssembledPost,
+  type AssemblePostInput,
+  assembleTelegramPost,
+  ensureSafeTelegramHtml,
+  findBlockedKeyword,
+  formatHashtags,
+  selectPostMedia,
+} from './pipeline/formatter.js';
+export {
+  type AiProcessedContent,
+  buildProcessingPrompt,
+  validateProcessedOutput,
+} from './pipeline/prompts.js';
+export {
+  computeNextPublishTime,
+  getLocalHourInTimezone,
+  isWithinQuietHours,
+  nextUtcMidnight,
+} from './pipeline/schedule.js';
 export type {
   Clock,
   HttpFetch,
@@ -173,6 +197,12 @@ export {
   MandatoryChannelService,
   type MembershipCheckResult,
 } from './services/mandatory-channels.js';
+export {
+  type EndToEndTestResult,
+  PipelineService,
+  type ProcessItemResult,
+  type PublishPostResult,
+} from './services/pipeline.js';
 export { PlanService, type UserEntitlements } from './services/plans.js';
 export {
   type GlobalAutomationSetting,
@@ -298,6 +328,13 @@ export {
   type AiUsageSummary,
   stripProviderSecrets,
 } from './storage/phase5-repositories.js';
+export {
+  type ChannelPost,
+  type CreatePostInput,
+  type PostListFilter,
+  PostRepository,
+  type PostStatus,
+} from './storage/phase6-repositories.js';
 export { rewritePlaceholders } from './storage/placeholders.js';
 export {
   type AuditEntry,

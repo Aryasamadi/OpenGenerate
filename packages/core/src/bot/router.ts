@@ -20,6 +20,7 @@ import type { BillingService } from '../services/billing.js';
 import type { ChannelService } from '../services/channels.js';
 import { DomainError } from '../services/errors.js';
 import type { MandatoryChannelService } from '../services/mandatory-channels.js';
+import type { PipelineService } from '../services/pipeline.js';
 import type { PlanService } from '../services/plans.js';
 import type { PlatformSettingsService } from '../services/platform-settings.js';
 import type { PromoService } from '../services/promos.js';
@@ -38,6 +39,7 @@ import { BillingBotHandlers } from './billing-handlers.js';
 import { ChannelBotHandlers, extractForwardedChannelId } from './channel-handlers.js';
 import { type DialogState, DialogStore } from './dialog.js';
 import { inlineButton, PanelManager, type ScreenView } from './panel.js';
+import { PipelineBotHandlers } from './pipeline-handlers.js';
 import {
   decodeTicketFilter,
   decodeUserFilter,
@@ -92,6 +94,7 @@ export interface BotContext {
   channels: ChannelService;
   sources: SourceService;
   ai: AiService;
+  pipeline: PipelineService;
 }
 
 export class BotRouter {
@@ -101,6 +104,7 @@ export class BotRouter {
   private readonly channelHandlers: ChannelBotHandlers;
   private readonly sourceHandlers: SourceBotHandlers;
   private readonly aiHandlers: AiBotHandlers;
+  private readonly pipelineHandlers: PipelineBotHandlers;
 
   constructor(private readonly ctx: BotContext) {
     this.panel = new PanelManager(ctx.api, ctx.users, ctx.logger);
@@ -143,6 +147,10 @@ export class BotRouter {
       dialogs: this.dialogs,
       channels: ctx.channels,
       ai: ctx.ai,
+    });
+    this.pipelineHandlers = new PipelineBotHandlers({
+      dialogs: this.dialogs,
+      pipeline: ctx.pipeline,
     });
   }
 
@@ -403,6 +411,7 @@ export class BotRouter {
           parts[1] === 'ak' ||
           parts[1] === 'bs' ||
           parts[1] === 'ma')) ||
+      (route === 'pip' && parts[1] === 'ed') ||
       ((route === 'adm' || route === 'admin') &&
         (parts[1] === 'us' ||
           parts[1] === 'ub' ||
@@ -459,6 +468,13 @@ export class BotRouter {
         }
         case 'ai': {
           const res = await this.aiHandlers.handleCallback(user, parts, tr);
+          view = res.view;
+          toast = res.toast;
+          alert = res.alert ?? false;
+          break;
+        }
+        case 'pip': {
+          const res = await this.pipelineHandlers.handleCallback(user, parts, tr);
           view = res.view;
           toast = res.toast;
           alert = res.alert ?? false;
@@ -887,6 +903,11 @@ export class BotRouter {
       const aiView = await this.aiHandlers.handleDialogInput(user, chatId, message, dialog, tr);
       if (aiView) {
         await this.panel.render(user, chatId, aiView, { mode: 'fresh' });
+        return;
+      }
+      const pipView = await this.pipelineHandlers.handleDialogInput(user, message, dialog, tr);
+      if (pipView) {
+        await this.panel.render(user, chatId, pipView, { mode: 'fresh' });
         return;
       }
 

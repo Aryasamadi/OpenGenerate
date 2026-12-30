@@ -9,6 +9,7 @@ import { AiService } from './services/ai.js';
 import { BillingService } from './services/billing.js';
 import { ChannelService } from './services/channels.js';
 import { MandatoryChannelService } from './services/mandatory-channels.js';
+import { PipelineService } from './services/pipeline.js';
 import { PlanService } from './services/plans.js';
 import { PlatformSettingsService } from './services/platform-settings.js';
 import { PromoService } from './services/promos.js';
@@ -40,6 +41,7 @@ import {
   AiProviderRepository,
   AiUsageRepository,
 } from './storage/phase5-repositories.js';
+import { PostRepository } from './storage/phase6-repositories.js';
 import {
   AuditRepository,
   SettingsRepository,
@@ -87,12 +89,16 @@ export interface OpenGenerateApp {
   readonly sources: SourceService;
   readonly contentItems: ContentItemRepository;
   readonly ai: AiService;
+  readonly posts: PostRepository;
+  readonly pipeline: PipelineService;
   /** Process one Telegram Update (idempotent by update_id). */
   handleUpdate(update: Update): Promise<{ deduplicated: boolean }>;
   /** Process one bounded batch of due background jobs. */
   tickJobs(opts?: TickOptions): Promise<TickResult>;
   /** Enqueue due content source polls respecting global automation & per-channel concurrency. */
   scheduleDueSources(limit?: number): Promise<number>;
+  /** Enqueue pending AI content processing & due post publishing jobs. */
+  schedulePipeline(limit?: number): Promise<{ processJobs: number; publishJobs: number }>;
   /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs, tokens, stale items & AI logs). */
   scheduleMaintenance(): Promise<void>;
 }
@@ -131,6 +137,8 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
   const aiProviderRepo = new AiProviderRepository(deps.db, clock);
   const aiModelRepo = new AiModelRepository(deps.db, clock);
   const aiUsageRepo = new AiUsageRepository(deps.db, clock);
+
+  const posts = new PostRepository(deps.db, clock);
 
   const jobs = new JobQueue(deps.db, clock, deps.kicker);
   const runner = new JobRunner(jobs, clock, logger);
@@ -211,8 +219,24 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     deps.secretBox,
     deps.allowPrivateSourceUrls ?? false,
   );
+  const pipeline = new PipelineService(
+    posts,
+    contentItems,
+    sourceRepo,
+    channelRepo,
+    users,
+    audit,
+    jobs,
+    deps.api,
+    clock,
+    logger,
+    ai,
+    plans,
+    platformSettings,
+    sources,
+  );
 
-  // Built-in system jobs
+  // Built-in system & content pipeline jobs
   runner.register('system.ping', async (payload, { job }) => {
     const requestedBy =
       payload && typeof payload === 'object' && 'requestedBy' in payload
@@ -234,7 +258,28 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
         ? Number((payload as { sourceId: unknown }).sourceId)
         : 0;
     if (!Number.isSafeInteger(sourceId) || sourceId <= 0) return;
-    await sources.pollSource(sourceId);
+    const res = await sources.pollSource(sourceId);
+    if (res.status === 'ok' && res.insertedCount > 0) {
+      await pipeline.enqueuePendingPipelineJobs(10);
+    }
+  });
+
+  runner.register('item.process', async (payload) => {
+    const itemId =
+      payload && typeof payload === 'object' && 'itemId' in payload
+        ? Number((payload as { itemId: unknown }).itemId)
+        : 0;
+    if (!Number.isSafeInteger(itemId) || itemId <= 0) return;
+    await pipeline.processItem(itemId);
+  });
+
+  runner.register('post.publish', async (payload) => {
+    const postId =
+      payload && typeof payload === 'object' && 'postId' in payload
+        ? Number((payload as { postId: unknown }).postId)
+        : 0;
+    if (!Number.isSafeInteger(postId) || postId <= 0) return;
+    await pipeline.publishPost(postId);
   });
 
   runner.register('system.maintenance', async () => {
@@ -278,6 +323,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     channels,
     sources,
     ai,
+    pipeline,
   });
 
   return {
@@ -302,6 +348,8 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     sources,
     contentItems,
     ai,
+    posts,
+    pipeline,
 
     async handleUpdate(update: Update): Promise<{ deduplicated: boolean }> {
       if (typeof update.update_id === 'number') {
@@ -326,6 +374,10 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
 
     async scheduleDueSources(limit = 20): Promise<number> {
       return sources.enqueueDueSourcePolls(limit);
+    },
+
+    async schedulePipeline(limit = 20): Promise<{ processJobs: number; publishJobs: number }> {
+      return pipeline.enqueuePendingPipelineJobs(limit);
     },
 
     async scheduleMaintenance(): Promise<void> {
