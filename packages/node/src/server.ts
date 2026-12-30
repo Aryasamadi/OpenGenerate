@@ -148,6 +148,8 @@ function sendJson(res: ServerResponse, status: number, body: Record<string, unkn
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(payload),
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'no-store',
   });
   res.end(payload);
 }

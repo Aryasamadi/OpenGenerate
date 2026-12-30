@@ -1,6 +1,6 @@
 {
   "name": "@opengenerate/node",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -9,7 +9,11 @@
     "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node22 --external:pg --sourcemap --outfile=dist/cli.js",
     "dev": "tsx src/cli.ts start",
     "start": "node dist/cli.js start",
-    "migrate": "tsx src/cli.ts migrate"
+    "migrate": "tsx src/cli.ts migrate",
+    "doctor": "tsx src/cli.ts doctor",
+    "backup": "tsx src/cli.ts backup",
+    "export": "tsx src/cli.ts export",
+    "import": "tsx src/cli.ts import"
   },
   "dependencies": {
     "@opengenerate/core": "workspace:*",

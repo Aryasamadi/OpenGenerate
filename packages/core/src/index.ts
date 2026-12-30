@@ -395,6 +395,16 @@ export {
 } from './storage/phase8-repositories.js';
 export { rewritePlaceholders } from './storage/placeholders.js';
 export {
+  type ExportSnapshotOptions,
+  exportPortableSnapshot,
+  type ImportSnapshotOptions,
+  type ImportSnapshotResult,
+  importPortableSnapshot,
+  PORTABLE_SNAPSHOT_FORMAT,
+  PORTABLE_SNAPSHOT_VERSION,
+  type PortableSnapshot,
+} from './storage/portability.js';
+export {
   type AuditEntry,
   type AuditEntryInput,
   AuditRepository,

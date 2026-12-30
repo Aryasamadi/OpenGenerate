@@ -2,7 +2,7 @@
 
 An open-source, AI-powered Telegram content automation and publishing platform built from a single, runtime-agnostic TypeScript core.
 
-> **Status:** Phase 8 complete — portable core architecture, dialect-neutral storage & incremental migrations (`0001`–`0009`), durable lease-based job queue with DLQ recovery, RBAC & user management, support tickets, language-scoped mandatory channels, live Persian/English UI text editor, subscription plans & atomic daily quotas, single-statement atomic wallet ledger, Telegram Stars (`XTR`) checkout & refunds, promo codes, referrals, optional manual-receipt review module (off by default), multi-channel registration & live ownership/bot-permission verification, real-time `my_chat_member` rights-loss alerts, secure one-time transfer/recovery tokens, zero-dependency content ingestion engine (RSS/Atom, JSON API, XML sitemaps, configurable HTML extraction, DNS-resolving SSRF guard, channel-AAD encrypted credentials, two-tier atomic dedup), multi-provider AI infrastructure with custom Base URL support & searchable paginated Model Explorer, full AI content processing & Telegram publishing pipeline (blocked keywords, ad detection, relevance scoring, HTML formatting, manual review queue & auto-publish, IANA quiet-hours scheduling, `uncertain` delivery recovery, E2E dry-run test), linked discussion-group AI Q&A (post + full-article grounding, multi-turn thread follow-ups, trigger modes, cooldowns, quotas, zero-rebill 429 retries, group permission diagnostics & dry-run testing), Super-Admin Operations (flood-safe keyset-cursor batched broadcasts with audience targeting & zero-duplicate `429` checkpointing, real-time System Health verdicts & DLQ retry/purge controls, comprehensive multi-domain Platform Reports), Node.js 22 / Docker runtime (SQLite & PostgreSQL), and Telegram Serverless (`tgcloud`) bundler with stripped-isolate portability tests.
+> **Status:** **`v1.0.0` Production Release** — all 9 roadmap phases complete! Portable TypeScript core (`@opengenerate/core`), dialect-neutral storage & incremental migrations (`0001`–`0009`), durable lease-based job queue with DLQ recovery, SHA-256 integrity-verified portable data export/import (`SQLite ↔ PostgreSQL 16`), 3-role RBAC, bilingual (`en`/`fa`) edit-in-place Telegram UI, Telegram Stars (`XTR`) billing & atomic wallet ledger, multi-channel verification & ownership recovery, zero-dependency content ingestion (RSS/Atom/API/Sitemap/HTML) with SSRF guard, multi-provider AI infrastructure with custom Base URLs & searchable Model Explorer, automated content processing & quiet-hours publishing pipeline, linked discussion-group AI Q&A, Super-Admin flood-safe broadcasts & health/executive dashboards, hardened Docker/VPS runtime, and Telegram Serverless (`tgcloud`) bundler verified in a stripped V8 sandbox.
 
 ---
 
@@ -10,8 +10,8 @@ An open-source, AI-powered Telegram content automation and publishing platform b
 
 ```
 packages/
-  core/      Runtime-agnostic domain, schema/DDL, job queue, i18n, edit-in-place bot router, WebCrypto SecretBox
-  node/      Self-hosted Node.js 22 runtime: SQLite (node:sqlite) & PostgreSQL drivers, HTTP/webhook/polling, worker loop, CLI
+  core/      Runtime-agnostic domain, schema/DDL, portability, job queue, i18n, edit-in-place bot router, WebCrypto SecretBox
+  node/      Self-hosted Node.js 22 runtime: SQLite (node:sqlite) & PostgreSQL drivers, HTTP/webhook/polling, worker loop, ops CLI
   tgcloud/   Telegram Serverless adapter & esbuild bundler → ready-to-push tgcloud/ + tgcloud.jsonc
 ```
 
@@ -28,7 +28,7 @@ docker compose up -d --build
 ```
 
 - **Default database:** zero-ops SQLite stored on the `bot-data` volume (WAL mode, online `VACUUM INTO` backups).
-- **Scale-out database:** start with the bundled PostgreSQL profile:
+- **Scale-out database:** start with the bundled PostgreSQL 16 profile:
 
   ```bash
   DATABASE_URL=postgres://opengenerate:changeme@postgres:5432/opengenerate \
@@ -36,7 +36,7 @@ docker compose up -d --build
   ```
 - **Health endpoint:** `GET http://127.0.0.1:3000/healthz`
 
-## Local Development
+## Local Development & Operations CLI
 
 Requirements: Node.js ≥ 22.13, `pnpm` 10+.
 
@@ -44,15 +44,30 @@ Requirements: Node.js ≥ 22.13, `pnpm` 10+.
 pnpm install
 cp .env.example .env        # set BOT_TOKEN and SUPER_ADMIN_IDS
 pnpm --filter @opengenerate/node exec tsx src/cli.ts keygen   # paste into ENCRYPTION_KEY
+pnpm doctor                 # pre-flight environment, security & DB readiness checks
 pnpm dev
 ```
 
 Useful commands:
 
 - `pnpm typecheck` — runs isolate-strict core check + Node/test check
-- `pnpm test` — runs unit, integration, and stripped-isolate portability tests
+- `pnpm test` — runs unit, integration, concurrency/load, cross-dialect portability, and stripped-isolate tests
 - `pnpm lint` — Biome lint + format check
 - `pnpm build` — builds both `packages/node/dist/cli.js` and `packages/tgcloud/tgcloud-out/`
+- `node packages/node/dist/cli.js doctor` — pre-flight environment, key, webhook & DB check
+- `node packages/node/dist/cli.js backup [path]` — online SQLite backup (`VACUUM INTO`) or portable snapshot
+- `node packages/node/dist/cli.js restore <backup.db>` — integrity-checked SQLite restore
+- `node packages/node/dist/cli.js export [path] [--redact-secrets]` — SHA-256 verified portable JSON export
+- `node packages/node/dist/cli.js import <path> [--replace]` — verify SHA-256 & import into SQLite or PostgreSQL (auto-syncs PG sequences)
+
+## Documentation & Runbooks
+
+- [Operations, Deployment, Backup & Upgrade Runbook](docs/OPERATIONS.md)
+- [v1.0.0 Security Audit & Threat Model](docs/SECURITY_AUDIT.md)
+- [Changelog](CHANGELOG.md)
+- [Security Reporting Policy](SECURITY.md)
+- [Contributing Guide](CONTRIBUTING.md)
+- Architecture Decision Records: [ADR-0001](docs/adr/0001-architecture-and-runtime.md), [ADR-0002](docs/adr/0002-telegram-serverless-constraints.md), [ADR-0003](docs/adr/0003-data-integrity-without-transactions.md)
 
 ## Deploying to Telegram Serverless (`tgcloud`)
 
@@ -60,7 +75,7 @@ Useful commands:
 2. Build the `tgcloud` bundle:
 
    ```bash
-   SUPER_ADMIN_IDS=123456789 pnpm build:tgcloud
+   SUPER_ADMIN_IDS=123456789 ENCRYPTION_KEY="<your-key>" pnpm build:tgcloud
    ```
 3. Deploy from `packages/tgcloud/tgcloud-out/`:
 
@@ -82,7 +97,7 @@ Because Telegram Serverless runs in a restricted V8 isolate (verified against `c
 
 ---
 
-## Roadmap
+## Completed Roadmap (`v1.0.0`)
 
 - **Phase 0 (Done):** Monorepo, OSS governance, dialect-neutral schema & migrator, durable lease-based job queue, WebCrypto `SecretBox`, edit-in-place panel UI (`en`/`fa`), Node/Docker runtime, Telegram Serverless bundler, CI & portability guard.
 - **Phase 1 (Done):** Identity & RBAC (`user` / `channel_admin` / `super_admin`), user search/filter/pagination, ban/unban with self & bootstrap-admin protection, support ticket threads with localized admin replies, language-scoped mandatory channel membership with KV caching & invalidation, live Persian/English UI text editor with Telegram HTML validation, global automation switch, and paginated audit log viewer.
@@ -93,7 +108,7 @@ Because Telegram Serverless runs in a restricted V8 isolate (verified against `c
 - **Phase 6 (Done):** End-to-end content processing & Telegram publishing pipeline: pre-AI blocked keyword filter, channel-aware AI summarization/rewriting/classification/relevance scoring/ad detection, Telegram HTML sanitization & caption/text limit guards, edit-in-place Review Queue (approve, publish now, edit HTML body, reject, soft-delete, recover, retry), auto-publish with IANA timezone & quiet-hours scheduling (including half-hour offsets like `Asia/Tehran`), atomic single-statement publish claim, daily post quota deferral, `429` retry-after rescheduling, `uncertain` delivery state for ambiguous transport failures, and live End-to-End dry-run testing.
 - **Phase 7 (Done):** Linked discussion-group AI Q&A: automatic channel-forward indexing & post + full-article context grounding, multi-turn thread follow-ups when replying to bot answers, configurable trigger modes (`reply` vs `mention` / `/ask` / `?` / `؟`), per-user cooldown & per-channel burst protection, channel-owner plan entitlement & atomic daily quota enforcement, prompt-injection boundaries & Telegram HTML sanitization, zero-rebill `429 retry_after` recovery (persisting generated answer before Telegram delivery), live discussion-group permission diagnostics, paginated Q&A history, and private dry-run testing.
 - **Phase 8 (Done):** Super-Admin Operations: flood-safe keyset-cursor batched platform announcements (audience segmentation for all users, channel admins, Persian/English locales, or active subscribers; HTML validation & preview before launch; `429 retry_after` cursor checkpointing with zero duplicate messages; mid-flight cancellation; clean blocked/unreachable separation), real-time System Health dashboard (transparent `healthy`/`degraded`/`critical` verdict, overdue queue & expired lease alerts, failing sources, AI circuits, and Dead-Letter Queue inspection/retry/purge + on-demand maintenance), and comprehensive multi-domain Platform Statistics & Executive Report.
-- **Phase 9:** Load testing, backup/restore/export CLI, security audit, v1.0.0 release.
+- **Phase 9 (Done):** Production hardening & `v1.0.0` release: SHA-256 verified portable JSON export/import engine (`SQLite ↔ PostgreSQL 16` with automatic identity sequence sync & optional secret redaction), `doctor` pre-flight check & integrity-verified SQLite `restore` CLI commands, load/concurrency/priority stress test suite, full security & dependency license audit (`docs/SECURITY_AUDIT.md`), and production operations & upgrade runbook (`docs/OPERATIONS.md`).
 
 ---
 

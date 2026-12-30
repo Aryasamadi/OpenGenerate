@@ -396,5 +396,5 @@ describe.skipIf(!PG_URL)('PostgreSQL driver contract (Phase 0 + Phase 1)', () =>
     } finally {
       await db.close();
     }
-  });
+  }, 30_000);
 });

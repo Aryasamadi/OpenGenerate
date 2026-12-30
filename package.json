@@ -1,7 +1,7 @@
 {
   "name": "opengenerate",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Open-source, AI-powered Telegram content automation & publishing platform.",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -19,6 +19,10 @@
     "dev": "pnpm --filter @opengenerate/node dev",
     "start": "pnpm --filter @opengenerate/node start",
     "migrate": "pnpm --filter @opengenerate/node migrate",
+    "doctor": "pnpm --filter @opengenerate/node doctor",
+    "backup": "pnpm --filter @opengenerate/node backup",
+    "export": "pnpm --filter @opengenerate/node export",
+    "import": "pnpm --filter @opengenerate/node import",
     "build:tgcloud": "pnpm --filter @opengenerate/tgcloud build"
   },
   "devDependencies": {
