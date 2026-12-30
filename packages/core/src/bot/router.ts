@@ -170,6 +170,7 @@ export class BotRouter {
       kv: ctx.kv,
     });
     this.qaHandlers = new QaBotHandlers({
+      api: ctx.api,
       dialogs: this.dialogs,
       channels: ctx.channels,
       qa: ctx.qa,
@@ -258,7 +259,10 @@ export class BotRouter {
     // Language onboarding comes first for normal panel interaction so locale-specific mandatory channels apply.
     if (user.locale === null) {
       await this.dialogs.clear(user.id);
-      await this.panel.render(user, message.chat.id, renderOnboarding(tr), { mode: 'fresh' });
+      await this.panel.render(user, message.chat.id, renderOnboarding(tr), {
+        mode: 'fresh',
+        preservePrevious: true,
+      });
       return;
     }
 
@@ -268,6 +272,7 @@ export class BotRouter {
       await this.dialogs.clear(user.id);
       await this.panel.render(user, message.chat.id, renderMandatoryGate(tr, mship.missing), {
         mode: 'fresh',
+        preservePrevious: true,
       });
       return;
     }
@@ -288,8 +293,10 @@ export class BotRouter {
       switch (command) {
         case 'start':
         case 'menu':
+          // Never close/delete the previous menu when user runs /start again!
           await this.panel.render(user, message.chat.id, await this.renderEntryScreen(user, tr), {
             mode: 'fresh',
+            preservePrevious: true,
           });
           return;
         case 'create': {
@@ -299,6 +306,11 @@ export class BotRouter {
         }
         case 'channels': {
           const view = await this.channelHandlers.renderMyChannels(user.id, 1, tr);
+          await this.panel.render(user, message.chat.id, view, { mode: 'fresh' });
+          return;
+        }
+        case 'transfer': {
+          const view = await this.channelHandlers.renderTransferHub(user.id, tr);
           await this.panel.render(user, message.chat.id, view, { mode: 'fresh' });
           return;
         }
@@ -470,6 +482,8 @@ export class BotRouter {
         (parts[1] === 'add' ||
           parts[1] === 'clm' ||
           parts[1] === 'rec' ||
+          parts[1] === 'lg' ||
+          parts[1] === 'st' ||
           parts[1] === 'tz' ||
           parts[1] === 'qh' ||
           parts[1] === 'tp' ||
@@ -494,10 +508,13 @@ export class BotRouter {
           parts[1] === 'mas' ||
           parts[1] === 'xe' ||
           parts[1] === 'pa' ||
+          parts[1] === 'paw' ||
           parts[1] === 'pe' ||
           parts[1] === 'pf' ||
           parts[1] === 'pra' ||
           parts[1] === 'rcx' ||
+          parts[1] === 'rcif' ||
+          parts[1] === 'rcie' ||
           parts[1] === 'bca'));
     if (!keepDialog) {
       await this.dialogs.clear(user.id);
@@ -564,7 +581,7 @@ export class BotRouter {
           break;
         }
         case 'pip': {
-          const res = await this.pipelineHandlers.handleCallback(user, parts, tr);
+          const res = await this.pipelineHandlers.handleCallback(user, parts, tr, chatId);
           view = res.view;
           toast = res.toast;
           alert = res.alert ?? false;
@@ -1237,6 +1254,9 @@ export class BotRouter {
     locale: Locale,
     tr: Translator,
   ): Promise<void> {
+    await this.ctx.api
+      .call('sendChatAction', { chat_id: chatId, action: 'typing' })
+      .catch(() => undefined);
     const res = await this.ctx.articles.resolveArticleForReader(rawToken, user.id, {
       countView: true,
     });

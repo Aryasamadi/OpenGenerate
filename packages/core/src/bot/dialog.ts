@@ -16,6 +16,8 @@ export type DialogState =
   | { kind: 'channel_claim_token' }
   | { kind: 'channel_recover_creator' }
   | { kind: 'channel_edit_tz'; channelId: number }
+  | { kind: 'channel_edit_lang'; channelId: number }
+  | { kind: 'channel_edit_style'; channelId: number }
   | { kind: 'channel_edit_quiet'; channelId: number }
   | { kind: 'channel_edit_topics'; channelId: number }
   | { kind: 'channel_edit_signature'; channelId: number }
@@ -57,6 +59,30 @@ export type DialogState =
   | { kind: 'admin_ticket_reply'; ticketId: number }
   | { kind: 'admin_mship_input'; localeScope: LocaleScope }
   | { kind: 'admin_plan_create' }
+  | {
+      kind: 'admin_plan_wizard';
+      step:
+        | 'nameFa'
+        | 'nameEn'
+        | 'priceStars'
+        | 'durationDays'
+        | 'maxChannels'
+        | 'maxSourcesPerChannel'
+        | 'dailyPosts'
+        | 'dailyAiRequests'
+        | 'allowDiscussionQa';
+      draft: {
+        nameFa?: string;
+        nameEn?: string;
+        priceStars?: number;
+        durationDays?: number;
+        maxChannels?: number;
+        maxSourcesPerChannel?: number;
+        dailyPosts?: number;
+        dailyAiRequests?: number;
+      };
+    }
+  | { kind: 'admin_manual_pay_text'; locale: Locale }
   | { kind: 'admin_plan_edit'; planId: number }
   | {
       kind: 'admin_plan_field';

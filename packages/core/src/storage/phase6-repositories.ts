@@ -21,6 +21,7 @@ export interface ChannelPost {
   status: PostStatus;
   title: string;
   bodyHtml: string;
+  deepArticleHtml: string | null;
   summary: string | null;
   category: string | null;
   hashtags: string[];
@@ -52,6 +53,7 @@ interface PostRow {
   status: PostStatus;
   title: string;
   body_html: string;
+  deep_article_html: string | null;
   summary: string | null;
   category: string | null;
   hashtags: string;
@@ -91,6 +93,7 @@ function toPost(r: PostRow): ChannelPost {
     status: r.status,
     title: r.title,
     bodyHtml: r.body_html,
+    deepArticleHtml: r.deep_article_html ?? null,
     summary: r.summary,
     category: r.category,
     hashtags,
@@ -122,6 +125,7 @@ export interface CreatePostInput {
   status: PostStatus;
   title: string;
   bodyHtml: string;
+  deepArticleHtml?: string | null;
   summary: string | null;
   category: string | null;
   hashtags: string[];
@@ -149,11 +153,11 @@ export class PostRepository {
     const now = this.clock.now();
     const res = await this.db.run(
       `INSERT INTO posts (
-         channel_id, content_item_id, status, title, body_html, summary, category,
+         channel_id, content_item_id, status, title, body_html, deep_article_html, summary, category,
          hashtags, relevance_score, is_ad, ad_reason, media_type, media_url, source_url,
          rendered_html, scheduled_for, last_error, ai_provider_id, ai_model_id,
          created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (channel_id, content_item_id) DO NOTHING
        RETURNING *`,
       [
@@ -162,6 +166,7 @@ export class PostRepository {
         input.status,
         input.title.slice(0, 240),
         input.bodyHtml,
+        input.deepArticleHtml ?? null,
         input.summary,
         input.category,
         JSON.stringify(input.hashtags),

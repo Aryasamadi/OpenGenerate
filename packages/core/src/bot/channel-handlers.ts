@@ -12,21 +12,34 @@ import type { DialogState, DialogStore } from './dialog.js';
 import { inlineButton, type ScreenView } from './panel.js';
 import {
   decodeChannelFilter,
+  formatChannelLanguageLabel,
+  formatWritingStyleLabel,
   renderAdminChannelDetail,
   renderAdminChannelsList,
   renderChannelArchiveConfirm,
   renderChannelContent,
   renderChannelDetail,
+  renderChannelLanguagePicker,
   renderChannelOwnershipMenu,
   renderChannelPublishing,
   renderChannelSettingsHub,
+  renderChannelStylePicker,
   renderChannelsList,
   renderCreatorRecoveryIssued,
   renderTransferTokenScreen,
 } from './screens/channel-screens.js';
 import { renderPrompt } from './screens/user-screens.js';
 
-const STYLES: readonly WritingStyle[] = ['news', 'concise', 'detailed', 'casual', 'formal'];
+const PRESET_LANG_MAP: Record<string, string> = {
+  fa: 'fa',
+  fa_col: 'فارسی عامیانه و صمیمی',
+  en: 'en',
+  ar: 'العربية',
+  it: 'ایتالیایی (Italian)',
+  ru: 'روسی (Russian)',
+};
+
+const VALID_STYLES = new Set<WritingStyle>(['news', 'concise', 'detailed', 'casual', 'formal']);
 
 export interface ChannelHandlerDeps {
   api: BotApi;
@@ -49,6 +62,11 @@ export class ChannelBotHandlers {
     return renderChannelsList(list, { used: list.total, limit: ent.plan.maxChannels }, tr);
   }
 
+  async renderTransferHub(userId: number, tr: Translator): Promise<ScreenView> {
+    const list = await this.deps.channels.listUserChannels(userId, 1, 6);
+    return renderChannelOwnershipMenu(tr, list.items);
+  }
+
   async handleUserChannelCallback(
     user: User,
     parts: string[],
@@ -61,7 +79,7 @@ export class ChannelBotHandlers {
         return { view: await this.renderMyChannels(user.id, page, tr) };
       }
       case 'own':
-        return { view: renderChannelOwnershipMenu(tr) };
+        return { view: await this.renderTransferHub(user.id, tr) };
       case 'add': {
         await this.deps.dialogs.set(user.id, { kind: 'channel_register' });
         return { view: renderPrompt(tr('ch_register_prompt'), tr, 'ch:l:1') };
@@ -89,7 +107,10 @@ export class ChannelBotHandlers {
         const cur = await this.deps.channels.getChannelForActor(user.id, id);
         const next = cur.status === 'active' ? 'paused' : 'active';
         const updated = await this.deps.channels.setChannelStatus(user.id, id, next);
-        return { view: renderChannelDetail(updated, tr) };
+        return {
+          view: renderChannelDetail(updated, tr),
+          toast: updated.status === 'active' ? tr('toast_ch_resumed') : tr('toast_ch_paused'),
+        };
       }
       case 'ver': {
         const id = parsePosInt(parts[2], 0);
@@ -127,15 +148,33 @@ export class ChannelBotHandlers {
         const updated = await this.deps.channels.updatePublishingSettings(user.id, id, {
           publishMode: cur.publishMode === 'auto' ? 'manual' : 'auto',
         });
-        return { view: renderChannelPublishing(updated, tr) };
+        const modeLabel =
+          updated.publishMode === 'auto' ? tr('publish_mode_auto') : tr('publish_mode_manual');
+        return {
+          view: renderChannelPublishing(updated, tr),
+          toast: tr('toast_mode_changed', { mode: modeLabel }),
+        };
       }
       case 'lg': {
         const id = parsePosInt(parts[2], 0);
-        const cur = await this.deps.channels.getChannelForActor(user.id, id);
+        const ch = await this.deps.channels.getChannelForActor(user.id, id);
+        await this.deps.dialogs.set(user.id, { kind: 'channel_edit_lang', channelId: id });
+        return { view: renderChannelLanguagePicker(ch, tr) };
+      }
+      case 'lgs': {
+        const id = parsePosInt(parts[2], 0);
+        const presetCode = parts[3] ?? 'fa';
+        const nextLang = PRESET_LANG_MAP[presetCode] ?? 'fa';
         const updated = await this.deps.channels.updatePublishingSettings(user.id, id, {
-          language: cur.language === 'fa' ? 'en' : 'fa',
+          language: nextLang,
         });
-        return { view: renderChannelPublishing(updated, tr) };
+        await this.deps.dialogs.clear(user.id);
+        return {
+          view: renderChannelPublishing(updated, tr),
+          toast: tr('toast_lang_changed', {
+            lang: formatChannelLanguageLabel(updated.language, tr),
+          }),
+        };
       }
       case 'cr': {
         const id = parsePosInt(parts[2], 0);
@@ -143,19 +182,36 @@ export class ChannelBotHandlers {
         const updated = await this.deps.channels.updateContentConfig(user.id, id, {
           continueReadingEnabled: !cur.contentConfig.continueReadingEnabled,
         });
-        return { view: renderChannelPublishing(updated, tr) };
+        return {
+          view: renderChannelPublishing(updated, tr),
+          toast: updated.contentConfig.continueReadingEnabled
+            ? tr('toast_more_link_on')
+            : tr('toast_more_link_off'),
+        };
       }
       case 'tz': {
         const id = parsePosInt(parts[2], 0);
-        await this.deps.channels.getChannelForActor(user.id, id);
+        const ch = await this.deps.channels.getChannelForActor(user.id, id);
         await this.deps.dialogs.set(user.id, { kind: 'channel_edit_tz', channelId: id });
-        return { view: renderPrompt(tr('ch_tz_prompt'), tr, `ch:pub:${id}`) };
+        return {
+          view: renderPrompt(tr('ch_tz_prompt', { current: ch.timezone }), tr, `ch:pub:${id}`, [
+            inlineButton(tr('btn_reset_default'), `ch:rst:${id}:tz`),
+          ]),
+        };
       }
       case 'qh': {
         const id = parsePosInt(parts[2], 0);
-        await this.deps.channels.getChannelForActor(user.id, id);
+        const ch = await this.deps.channels.getChannelForActor(user.id, id);
+        const current =
+          ch.quietHoursStart !== null && ch.quietHoursEnd !== null
+            ? `${String(ch.quietHoursStart).padStart(2, '0')}:00–${String(ch.quietHoursEnd).padStart(2, '0')}:00`
+            : tr('ch_off_label');
         await this.deps.dialogs.set(user.id, { kind: 'channel_edit_quiet', channelId: id });
-        return { view: renderPrompt(tr('ch_quiet_prompt'), tr, `ch:pub:${id}`) };
+        return {
+          view: renderPrompt(tr('ch_quiet_prompt', { current }), tr, `ch:pub:${id}`, [
+            inlineButton(tr('btn_reset_default'), `ch:rst:${id}:qh`),
+          ]),
+        };
       }
 
       // --- Content & AI Settings ---
@@ -166,19 +222,52 @@ export class ChannelBotHandlers {
       }
       case 'tp': {
         const id = parsePosInt(parts[2], 0);
-        await this.deps.channels.getChannelForActor(user.id, id);
+        const ch = await this.deps.channels.getChannelForActor(user.id, id);
+        const current =
+          ch.contentConfig.topics.length > 0
+            ? ch.contentConfig.topics.join('، ')
+            : tr('ch_default_auto_label');
         await this.deps.dialogs.set(user.id, { kind: 'channel_edit_topics', channelId: id });
-        return { view: renderPrompt(tr('ch_topics_prompt'), tr, `ch:cnt:${id}`) };
+        return {
+          view: renderPrompt(tr('ch_topics_prompt', { current }), tr, `ch:cnt:${id}`, [
+            inlineButton(tr('btn_reset_default'), `ch:rst:${id}:tp`),
+          ]),
+        };
       }
       case 'st': {
         const id = parsePosInt(parts[2], 0);
-        const cur = await this.deps.channels.getChannelForActor(user.id, id);
-        const idx = STYLES.indexOf(cur.contentConfig.style);
-        const nextStyle = STYLES[(idx + 1) % STYLES.length]!;
+        const ch = await this.deps.channels.getChannelForActor(user.id, id);
+        await this.deps.dialogs.set(user.id, { kind: 'channel_edit_style', channelId: id });
+        return { view: renderChannelStylePicker(ch, tr) };
+      }
+      case 'sts': {
+        const id = parsePosInt(parts[2], 0);
+        const code = (parts[3] ?? 'news') as WritingStyle;
+        const nextStyle: WritingStyle = VALID_STYLES.has(code) ? code : 'news';
         const updated = await this.deps.channels.updateContentConfig(user.id, id, {
           style: nextStyle,
+          customStyle: null,
         });
-        return { view: renderChannelContent(updated, tr) };
+        await this.deps.dialogs.clear(user.id);
+        return {
+          view: renderChannelContent(updated, tr),
+          toast: tr('toast_style_changed', {
+            style: formatWritingStyleLabel(updated.contentConfig.style, null, tr),
+          }),
+        };
+      }
+      case 'ht': {
+        const id = parsePosInt(parts[2], 0);
+        const cur = await this.deps.channels.getChannelForActor(user.id, id);
+        const updated = await this.deps.channels.updateContentConfig(user.id, id, {
+          hashtagsEnabled: !cur.contentConfig.hashtagsEnabled,
+        });
+        return {
+          view: renderChannelContent(updated, tr),
+          toast: updated.contentConfig.hashtagsEnabled
+            ? tr('toast_hashtags_on')
+            : tr('toast_hashtags_off'),
+        };
       }
       case 'af': {
         const id = parsePosInt(parts[2], 0);
@@ -186,7 +275,12 @@ export class ChannelBotHandlers {
         const updated = await this.deps.channels.updateContentConfig(user.id, id, {
           adFilterEnabled: !cur.contentConfig.adFilterEnabled,
         });
-        return { view: renderChannelContent(updated, tr) };
+        return {
+          view: renderChannelContent(updated, tr),
+          toast: updated.contentConfig.adFilterEnabled
+            ? tr('toast_adfilter_on')
+            : tr('toast_adfilter_off'),
+        };
       }
       case 'qa': {
         const id = parsePosInt(parts[2], 0);
@@ -194,26 +288,99 @@ export class ChannelBotHandlers {
         const updated = await this.deps.channels.updateContentConfig(user.id, id, {
           qaEnabled: !cur.contentConfig.qaEnabled,
         });
-        return { view: renderChannelContent(updated, tr) };
+        return {
+          view: renderChannelContent(updated, tr),
+          toast: updated.contentConfig.qaEnabled ? tr('toast_enabled') : tr('toast_paused'),
+        };
       }
       case 'sg': {
         const id = parsePosInt(parts[2], 0);
-        await this.deps.channels.getChannelForActor(user.id, id);
+        const ch = await this.deps.channels.getChannelForActor(user.id, id);
+        const current = ch.contentConfig.signature ?? tr('ch_default_none_label');
         await this.deps.dialogs.set(user.id, { kind: 'channel_edit_signature', channelId: id });
-        return { view: renderPrompt(tr('ch_signature_prompt'), tr, `ch:cnt:${id}`) };
+        return {
+          view: renderPrompt(tr('ch_signature_prompt', { current }), tr, `ch:cnt:${id}`, [
+            inlineButton(tr('btn_reset_default'), `ch:rst:${id}:sg`),
+          ]),
+        };
       }
       case 'pr': {
         const id = parsePosInt(parts[2], 0);
-        await this.deps.channels.getChannelForActor(user.id, id);
+        const ch = await this.deps.channels.getChannelForActor(user.id, id);
+        const current = ch.contentConfig.aiPrompt ?? tr('ch_prompt_default_sample');
         await this.deps.dialogs.set(user.id, { kind: 'channel_edit_prompt', channelId: id });
-        return { view: renderPrompt(tr('ch_prompt_prompt'), tr, `ch:cnt:${id}`) };
+        return {
+          view: renderPrompt(tr('ch_prompt_prompt', { current }), tr, `ch:cnt:${id}`, [
+            inlineButton(tr('btn_reset_default'), `ch:rst:${id}:pr`),
+          ]),
+        };
+      }
+
+      // --- 1-Tap Reset to Default for any Channel Setting ---
+      case 'rst': {
+        const id = parsePosInt(parts[2], 0);
+        const field = parts[3] ?? '';
+        await this.deps.dialogs.clear(user.id);
+        switch (field) {
+          case 'lg': {
+            const updated = await this.deps.channels.updatePublishingSettings(user.id, id, {
+              language: 'fa',
+            });
+            return { view: renderChannelPublishing(updated, tr), toast: tr('toast_reset_ok') };
+          }
+          case 'tz': {
+            const updated = await this.deps.channels.updatePublishingSettings(user.id, id, {
+              timezone: 'Asia/Tehran',
+            });
+            return { view: renderChannelPublishing(updated, tr), toast: tr('toast_reset_ok') };
+          }
+          case 'qh': {
+            const updated = await this.deps.channels.updatePublishingSettings(user.id, id, {
+              quietHoursStart: null,
+              quietHoursEnd: null,
+            });
+            return { view: renderChannelPublishing(updated, tr), toast: tr('toast_reset_ok') };
+          }
+          case 'st': {
+            const updated = await this.deps.channels.updateContentConfig(user.id, id, {
+              style: 'news',
+              customStyle: null,
+            });
+            return { view: renderChannelContent(updated, tr), toast: tr('toast_reset_ok') };
+          }
+          case 'tp': {
+            const updated = await this.deps.channels.updateContentConfig(user.id, id, {
+              topics: [],
+            });
+            return { view: renderChannelContent(updated, tr), toast: tr('toast_reset_ok') };
+          }
+          case 'sg': {
+            const updated = await this.deps.channels.updateContentConfig(user.id, id, {
+              signature: null,
+            });
+            return { view: renderChannelContent(updated, tr), toast: tr('toast_reset_ok') };
+          }
+          case 'pr': {
+            const updated = await this.deps.channels.updateContentConfig(user.id, id, {
+              aiPrompt: null,
+            });
+            return { view: renderChannelContent(updated, tr), toast: tr('toast_reset_ok') };
+          }
+          default: {
+            const ch = await this.deps.channels.getChannelForActor(user.id, id);
+            return { view: renderChannelDetail(ch, tr) };
+          }
+        }
       }
 
       // --- Ownership Transfer ---
       case 'trn': {
         const id = parsePosInt(parts[2], 0);
         const issued = await this.deps.channels.issueTransferToken(user.id, id);
-        return { view: renderTransferTokenScreen(issued.channel, issued.rawToken, tr) };
+        return {
+          view: renderTransferTokenScreen(issued.channel, issued.rawToken, tr),
+          toast: tr('toast_transfer_issued'),
+        };
       }
       case 'rev': {
         const id = parsePosInt(parts[2], 0);
@@ -265,6 +432,7 @@ export class ChannelBotHandlers {
             }),
             keyboard: [[inlineButton(tr('btn_back'), `adm:chv:${id}`)]],
           },
+          toast: tr('toast_transfer_issued'),
         };
       }
       case 'charc': {
@@ -314,6 +482,37 @@ export class ChannelBotHandlers {
         const issued = await this.deps.channels.initiateCreatorRecovery(user.id, chatIdent);
         await this.deps.dialogs.clear(user.id);
         return renderCreatorRecoveryIssued(issued.channel, issued.rawToken, tr);
+      }
+
+      case 'channel_edit_lang': {
+        const langValue = text.toLowerCase() === 'clear' ? 'fa' : text;
+        const updated = await this.deps.channels.updatePublishingSettings(
+          user.id,
+          dialog.channelId,
+          { language: langValue },
+        );
+        await this.deps.dialogs.clear(user.id);
+        return renderChannelPublishing(updated, tr);
+      }
+
+      case 'channel_edit_style': {
+        const lower = text.toLowerCase();
+        const updated =
+          lower === 'clear'
+            ? await this.deps.channels.updateContentConfig(user.id, dialog.channelId, {
+                style: 'news',
+                customStyle: null,
+              })
+            : VALID_STYLES.has(lower as WritingStyle)
+              ? await this.deps.channels.updateContentConfig(user.id, dialog.channelId, {
+                  style: lower as WritingStyle,
+                  customStyle: null,
+                })
+              : await this.deps.channels.updateContentConfig(user.id, dialog.channelId, {
+                  customStyle: text.slice(0, 120),
+                });
+        await this.deps.dialogs.clear(user.id);
+        return renderChannelContent(updated, tr);
       }
 
       case 'channel_edit_tz': {

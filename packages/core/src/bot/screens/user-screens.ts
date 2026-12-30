@@ -46,7 +46,9 @@ export function renderOnboarding(tr: Translator): ScreenView {
 
 /** Concise welcome screen for new users before panel initialization (Scenario B). */
 export function renderWelcomeCreatePanel(user: User, tr: Translator): ScreenView {
-  const rows: InlineKeyboardButton[][] = [[inlineButton(tr('btn_create_panel'), 'onb:create')]];
+  const rows: InlineKeyboardButton[][] = [
+    [inlineButton(tr('btn_create_panel'), 'onb:create'), inlineButton(tr('btn_help'), 'help')],
+  ];
   if (user.role === 'super_admin') {
     rows.push([inlineButton(tr('btn_admin'), 'adm:home')]);
   }
@@ -70,11 +72,12 @@ export function renderMandatoryGate(tr: Translator, missing: MandatoryChannel[])
 }
 
 /**
- * Simplified main menu centered on one clear primary action: "کانال‌های من / My Channels".
- * Secondary operations remain accessible via slash commands (/subscribe, /profile, /lang, /support, /help, /create).
+ * Simple, warm main menu with My Channels and Help only (no command clutter).
  */
 export function renderHome(user: User, tr: Translator): ScreenView {
-  const rows: InlineKeyboardButton[][] = [[inlineButton(tr('btn_channels'), 'channels')]];
+  const rows: InlineKeyboardButton[][] = [
+    [inlineButton(tr('btn_channels'), 'channels'), inlineButton(tr('btn_help'), 'help')],
+  ];
   if (user.role === 'super_admin') {
     rows.push([inlineButton(tr('btn_admin'), 'adm:home')]);
   }

@@ -4,6 +4,7 @@ import type {
   ChannelDiagnosticResult,
   DiagnosticFailureCode,
   DiagnosticStageKey,
+  DiagnosticStageResult,
   EndToEndTestResult,
 } from '../../services/pipeline.js';
 import type { Channel } from '../../storage/phase3-repositories.js';
@@ -68,6 +69,12 @@ function formatUnix(ts: number | null): string {
   return `${new Date(ts * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
+export function renderProgressBar(percent: number): string {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const filled = Math.round(clamped / 10);
+  return `[${'▓'.repeat(filled)}${'░'.repeat(10 - filled)}] ${clamped}%`;
+}
+
 export function renderChannelPostsList(
   channel: Channel,
   filter: PostListFilter,
@@ -79,14 +86,11 @@ export function renderChannelPostsList(
   const tab = (f: PostListFilter, labelKey: Parameters<Translator>[0], c: string) =>
     inlineButton(filter === f ? `• ${tr(labelKey)} •` : tr(labelKey), `pip:l:${channel.id}:${c}:1`);
 
+  // Strictly binary (2 buttons per row)
   const rows: InlineKeyboardButton[][] = [
+    [tab('pending', 'pip_tab_pending', 'p'), tab('scheduled', 'pip_tab_scheduled', 's')],
+    [tab('published', 'pip_tab_published', 'd'), tab('failed', 'pip_tab_failed', 'f')],
     [
-      tab('pending', 'pip_tab_pending', 'p'),
-      tab('scheduled', 'pip_tab_scheduled', 's'),
-      tab('published', 'pip_tab_published', 'd'),
-    ],
-    [
-      tab('failed', 'pip_tab_failed', 'f'),
       tab('trash', 'pip_tab_trash', 't'),
       inlineButton(tr('btn_src_process_pending'), `pip:proc:${channel.id}`),
     ],
@@ -166,8 +170,8 @@ export function renderPostDetail(
     rows.push([
       inlineButton(tr('btn_pip_edit'), `pip:ed:${post.id}`),
       inlineButton(tr('btn_pip_reject'), `pip:rj:${post.id}`),
-      inlineButton(tr('btn_pip_delete'), `pip:dl:${post.id}`),
     ]);
+    rows.push([inlineButton(tr('btn_pip_delete'), `pip:dl:${post.id}`)]);
   } else if (post.status === 'scheduled' || post.status === 'approved') {
     rows.push([
       inlineButton(tr('btn_pip_publish_now'), `pip:pn:${post.id}`),
@@ -290,6 +294,152 @@ function diagFailureReason(code: DiagnosticFailureCode, tr: Translator): string 
     case 'telegram_api_error':
       return tr('diag_err_telegram_api_error');
   }
+}
+
+const PROGRESS_STAGE_ORDER: readonly DiagnosticStageKey[] = [
+  'channel_permissions',
+  'ai_connection',
+  'content_extraction',
+  'ai_generation',
+  'formatting',
+  'telegram_publish',
+];
+
+/**
+ * Live progress message rendered in a separate status message below the channel panel
+ * while "تست کامل کانال / Full Channel Test" executes stage by stage.
+ */
+export function renderDiagnosticProgress(
+  channelTitle: string,
+  percent: number,
+  activeStage: DiagnosticStageKey | null,
+  completed: ReadonlyMap<DiagnosticStageKey, DiagnosticStageResult['status']>,
+  tr: Translator,
+): string {
+  const lines: string[] = [
+    tr('diag_progress_title', { title: channelTitle }),
+    `<code>${renderProgressBar(percent)}</code>`,
+    '',
+  ];
+
+  for (const key of PROGRESS_STAGE_ORDER) {
+    const doneStatus = completed.get(key);
+    let icon = '⬜';
+    if (doneStatus === 'ok') icon = '✅';
+    else if (doneStatus === 'warn') icon = '⚠️';
+    else if (doneStatus === 'fail') icon = '❌';
+    else if (doneStatus === 'skipped') icon = '⏭️';
+    else if (activeStage === key) icon = '⏳';
+
+    const label = diagStageLabel(key, tr);
+    lines.push(
+      activeStage === key && !doneStatus ? `${icon} <b>${label}…</b>` : `${icon} ${label}`,
+    );
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Quick executive report rendered when the Full Channel Test progress bar hits 100%,
+ * showing what happened, an opening excerpt of the generated post (or plain-language failure reason),
+ * and a direct URL button straight to that published test post in the channel.
+ */
+export function renderChannelDiagnosticQuickReport(
+  res: ChannelDiagnosticResult,
+  tr: Translator,
+  opts?: { showTech?: boolean; banner?: string },
+): ScreenView {
+  const showTech = opts?.showTech === true;
+  const lines: string[] = [];
+
+  if (opts?.banner) {
+    lines.push(opts.banner, '');
+  }
+
+  lines.push(tr('diag_title', { title: res.channel.title }));
+  lines.push(`<code>${renderProgressBar(100)}</code>`, '');
+
+  const failedStage = res.stages.find((s) => s.status === 'fail');
+  if (res.ok && res.testMessageId !== null) {
+    lines.push(tr('diag_quick_ok_published'));
+    const sec = (res.totalLatencyMs / 1000).toFixed(1);
+    const metaParts: string[] = [];
+    if (res.aiModelId) metaParts.push(`🤖 <code>${escapeHtml(res.aiModelId)}</code>`);
+    if (res.mediaType) metaParts.push(res.mediaType === 'video' ? '🎬' : '🖼️');
+    metaParts.push(`⏱ ${sec}s`);
+    lines.push(metaParts.join(' · '));
+  } else if (res.ok) {
+    lines.push(tr('diag_verdict_ok'));
+  } else {
+    lines.push(tr('diag_quick_fail_hdr'));
+    if (failedStage) {
+      const stageName = diagStageLabel(failedStage.key, tr);
+      const reason = failedStage.code
+        ? diagFailureReason(failedStage.code, tr)
+        : escapeHtml(failedStage.detail ?? 'Unknown error');
+      lines.push(`<blockquote><b>${stageName}:</b>\n${reason}</blockquote>`);
+    }
+  }
+
+  if (res.postPreviewSnippet) {
+    lines.push('');
+    lines.push(tr('diag_quick_snippet_hdr'));
+    lines.push(`<blockquote>${escapeHtml(res.postPreviewSnippet)}</blockquote>`);
+  }
+
+  lines.push('');
+  for (const st of res.stages) {
+    const icon =
+      st.status === 'ok' ? '✅' : st.status === 'warn' ? '⚠️' : st.status === 'fail' ? '❌' : '⏭️';
+    const lat = st.latencyMs !== undefined && st.latencyMs > 0 ? ` (${st.latencyMs}ms)` : '';
+    lines.push(`${icon} <b>${diagStageLabel(st.key, tr)}</b>${lat}`);
+    if (st.code && st.status !== 'ok') {
+      lines.push(`   ↳ ${diagFailureReason(st.code, tr)}`);
+    } else if (st.key === 'content_extraction' && res.usedSyntheticSample) {
+      lines.push(`   ↳ <i>${tr('diag_sample_synthetic_note')}</i>`);
+    }
+  }
+
+  let body = lines.join('\n');
+  if (showTech && res.technicalDetails.length > 0) {
+    const techLines = res.technicalDetails.map((d) => `• <code>${escapeHtml(d)}</code>`).join('\n');
+    body += `${tr('diag_tech_hdr')}${techLines}`;
+  }
+
+  const rows: InlineKeyboardButton[][] = [];
+  if (res.testPostUrl) {
+    rows.push([urlButton(tr('btn_diag_open_post'), res.testPostUrl)]);
+  }
+  if (res.testMessageId !== null) {
+    const actionRow: InlineKeyboardButton[] = [
+      inlineButton(tr('btn_diag_delete_post'), `pip:e2ed:${res.channel.id}:${res.testMessageId}`),
+    ];
+    if (res.technicalDetails.length > 0) {
+      actionRow.push(
+        inlineButton(
+          showTech ? tr('btn_diag_hide_tech') : tr('btn_diag_show_tech'),
+          `pip:e2et:${res.channel.id}:${showTech ? '0' : '1'}`,
+        ),
+      );
+    }
+    rows.push(actionRow);
+  } else {
+    const actionRow: InlineKeyboardButton[] = [
+      inlineButton(tr('btn_ch_full_test'), `pip:e2e:${res.channel.id}`),
+    ];
+    if (res.technicalDetails.length > 0) {
+      actionRow.push(
+        inlineButton(
+          showTech ? tr('btn_diag_hide_tech') : tr('btn_diag_show_tech'),
+          `pip:e2et:${res.channel.id}:${showTech ? '0' : '1'}`,
+        ),
+      );
+    }
+    rows.push(actionRow);
+  }
+
+  return { text: body, keyboard: rows, disableWebPagePreview: true };
 }
 
 export function renderChannelDiagnostic(

@@ -126,10 +126,7 @@ export function renderSourceDetail(
       ],
       [toggleBtn, inlineButton(tr('btn_src_interval', { interval }), `src:iv:${source.id}`)],
       [
-        inlineButton(
-          tr('btn_src_full_article', { state: source.config.fetchFullArticle ? 'ON' : 'OFF' }),
-          `src:fa:${source.id}`,
-        ),
+        inlineButton(tr('btn_src_full_article', { state: fullArticle }), `src:fa:${source.id}`),
         inlineButton(tr('btn_src_config'), `src:c:${source.id}`),
       ],
       [

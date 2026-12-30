@@ -15,7 +15,7 @@ import { escapeAttr, escapeHtml } from '../telegram/html.js';
 
 const VALID_ARTICLE_TOKEN = /^[A-Za-z0-9_-]{16,44}$/;
 const MAX_STORED_ARTICLE_CHARS = 40_000;
-const DEFAULT_PAGE_CHARS = 3_000;
+const DEFAULT_PAGE_CHARS = 3_900;
 
 export type ResolveArticleResult =
   | {
@@ -50,7 +50,7 @@ export function paginateArticleHtml(
     privateChannelNote?: string | null;
   },
 ): PaginatedArticle {
-  const maxChars = Math.max(800, Math.min(3600, opts?.maxPageChars ?? DEFAULT_PAGE_CHARS));
+  const maxChars = Math.max(800, Math.min(3950, opts?.maxPageChars ?? DEFAULT_PAGE_CHARS));
   const safeTitle = escapeHtml(title.trim().slice(0, 220));
   const header = safeTitle ? `<b>${safeTitle}</b>\n\n` : '';
 
@@ -71,7 +71,46 @@ export function paginateArticleHtml(
     return { pages: [singleCandidate], totalPages: 1 };
   }
 
-  // Multi-page safe splitting: convert to normalized paragraph blocks (preserving plain text safely
+  // Rich HTML block-level pagination: when every double-newline block is self-contained valid Telegram HTML
+  // and fits inside a page, split on block boundaries so bold headings, blockquotes, and bullets stay intact!
+  const rawBlocks = cleanHtml
+    .split(/\n\n+/)
+    .map((b) => b.trim())
+    .filter((b) => b.length > 0);
+  const bodyBudgetFirstHtml = Math.max(400, maxChars - header.length - 80);
+  const bodyBudgetRestHtml = Math.max(400, maxChars - 80);
+  if (
+    rawBlocks.length > 1 &&
+    rawBlocks.every(
+      (b) => b.length <= bodyBudgetRestHtml && validateTelegramHtml(b, bodyBudgetRestHtml).valid,
+    )
+  ) {
+    const htmlChunks: string[] = [];
+    let cur = '';
+    for (const block of rawBlocks) {
+      const budget = htmlChunks.length === 0 ? bodyBudgetFirstHtml : bodyBudgetRestHtml;
+      const cand = cur ? `${cur}\n\n${block}` : block;
+      if (cand.length <= budget) {
+        cur = cand;
+      } else {
+        if (cur) htmlChunks.push(cur);
+        cur = block;
+      }
+    }
+    if (cur) htmlChunks.push(cur);
+    const totalHtml = htmlChunks.length;
+    const richPages = htmlChunks.map((chunk, idx) => {
+      const prefix =
+        idx === 0 ? header : safeTitle ? `<b>${safeTitle}</b> (${idx + 1}/${totalHtml})\n\n` : '';
+      const suffix = idx === totalHtml - 1 ? footer : '';
+      return `${prefix}${chunk}${suffix}`;
+    });
+    if (richPages.every((p) => p.length <= 4096 && validateTelegramHtml(p, 4096).valid)) {
+      return { pages: richPages, totalPages: richPages.length };
+    }
+  }
+
+  // Multi-page safe splitting fallback: convert to normalized paragraph blocks (preserving plain text safely
   // so no opening/closing tag can ever be split across page boundaries).
   const normalized = cleanHtml
     .replace(/<br\s*\/?>/gi, '\n')

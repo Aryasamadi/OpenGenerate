@@ -1,12 +1,16 @@
-import type { InlineKeyboardMarkup } from '@grammyjs/types';
 import { validateTelegramHtml } from '../i18n/html-validator.js';
 import type { JobQueue } from '../jobs/queue.js';
 import {
   assembleTelegramPost,
   findBlockedKeyword,
+  formatDeepArticleHtml,
   selectPostMedia,
 } from '../pipeline/formatter.js';
-import { buildProcessingPrompt, validateProcessedOutput } from '../pipeline/prompts.js';
+import {
+  buildProcessingPrompt,
+  isPersianLanguage,
+  validateProcessedOutput,
+} from '../pipeline/prompts.js';
 import {
   computeNextPublishTime,
   getLocalHourInTimezone,
@@ -28,7 +32,6 @@ import type {
 } from '../storage/phase6-repositories.js';
 import type { AuditRepository, PageResult, UserRepository } from '../storage/repositories.js';
 import { type BotApi, TelegramApiError } from '../telegram/api.js';
-import { escapeHtml } from '../telegram/html.js';
 import type { AiService } from './ai.js';
 import type { ArticleLinkService } from './articles.js';
 import { DomainError } from './errors.js';
@@ -106,13 +109,26 @@ export interface DiagnosticStageResult {
   latencyMs?: number;
 }
 
+export interface DiagnosticProgressEvent {
+  stage: DiagnosticStageKey;
+  phase: 'running' | 'done';
+  status?: DiagnosticStageResult['status'];
+  percent: number;
+  detail?: string;
+}
+
 export interface ChannelDiagnosticResult {
   ok: boolean;
   channel: Channel;
   stages: DiagnosticStageResult[];
   sourceName: string;
   usedSyntheticSample: boolean;
+  title: string | null;
   renderedHtml: string | null;
+  postPreviewSnippet: string | null;
+  mediaType: 'photo' | 'video' | null;
+  mediaUrl: string | null;
+  deepArticleUrl: string | null;
   aiProviderName: string | null;
   aiModelId: string | null;
   relevanceScore: number | null;
@@ -227,7 +243,7 @@ export class PipelineService {
           systemPrompt: prompt.systemPrompt,
           messages: prompt.messages,
           temperature: 0.4,
-          maxTokens: 1400,
+          maxTokens: 2800,
           enforceQuota: true,
         },
         validateProcessedOutput,
@@ -275,6 +291,7 @@ export class PipelineService {
         status: 'rejected',
         title: aiData.title,
         bodyHtml: assembled.bodyHtml,
+        deepArticleHtml: aiData.deepArticle,
         summary: aiData.summary,
         category: aiData.category,
         hashtags: assembled.hashtags,
@@ -309,6 +326,7 @@ export class PipelineService {
         status: 'scheduled',
         title: aiData.title,
         bodyHtml: assembled.bodyHtml,
+        deepArticleHtml: aiData.deepArticle,
         summary: aiData.summary,
         category: aiData.category,
         hashtags: assembled.hashtags,
@@ -334,6 +352,7 @@ export class PipelineService {
       status: 'pending_review',
       title: aiData.title,
       bodyHtml: assembled.bodyHtml,
+      deepArticleHtml: aiData.deepArticle,
       summary: aiData.summary,
       category: aiData.category,
       hashtags: assembled.hashtags,
@@ -484,32 +503,44 @@ export class PipelineService {
       };
     }
 
-    // Prepare optional opaque "Continue Reading / ادامه مطلب" deep-link button before dispatch
+    // Prepare optional opaque "بیشتر… / More…" inline hyperlink (NO inline button below channel post!)
     let pendingArticleToken: string | null = null;
-    let replyMarkup: InlineKeyboardMarkup | undefined;
+    let publishRenderedHtml = claimed.renderedHtml;
+    const sourceItem = await this.items.getById(claimed.contentItemId);
     if (this.articles && channel.contentConfig.continueReadingEnabled) {
       const botInfo = await this.getBotInfo();
       if (botInfo?.username) {
         pendingArticleToken = this.articles.generateToken();
-        const label = channel.language.toLowerCase().startsWith('fa')
-          ? '📖 ادامه مطلب'
-          : '📖 Continue Reading';
-        replyMarkup = {
-          inline_keyboard: [
-            [
-              {
-                text: label,
-                url: this.articles.buildDeepLinkUrl(botInfo.username, pendingArticleToken),
-              },
-            ],
-          ],
-        };
+        const deepLinkUrl = this.articles.buildDeepLinkUrl(botInfo.username, pendingArticleToken);
+        const reassembled = assembleTelegramPost({
+          title: claimed.title,
+          bodyHtml: claimed.bodyHtml,
+          hashtags: claimed.hashtags,
+          sourceUrl: claimed.sourceUrl,
+          language: channel.language,
+          config: channel.contentConfig,
+          mediaType: claimed.mediaType,
+          mediaUrl: claimed.mediaUrl,
+          continueReadingUrl: deepLinkUrl,
+        });
+        publishRenderedHtml = reassembled.renderedHtml;
       }
     }
 
+    const fallbackImageUrl =
+      claimed.mediaType === 'video'
+        ? (sourceItem?.media.find((m) => m.type === 'image')?.url ?? null)
+        : null;
+
     // Dispatch to Telegram Bot API
     try {
-      const sent = await this.sendPostToTelegram(channel, claimed, replyMarkup);
+      const sent = await this.sendPostPayloadToTelegram(channel, {
+        renderedHtml: publishRenderedHtml,
+        mediaType: claimed.mediaType,
+        mediaUrl: claimed.mediaUrl,
+        fallbackImageUrl,
+        logContext: { postId: claimed.id },
+      });
       const sentMessageId = sent.messageId;
       const published = (await this.posts.markPublished(claimed.id, sentMessageId))!;
       await this.items.setStatus(claimed.contentItemId, 'published');
@@ -528,8 +559,15 @@ export class PipelineService {
       let savedToken: string | undefined;
       if (this.articles && pendingArticleToken) {
         try {
-          const sourceItem = await this.items.getById(claimed.contentItemId);
-          const fullBodyHtml = buildFullArticleBody(claimed, sourceItem);
+          const fullBodyHtml = formatDeepArticleHtml({
+            title: claimed.title,
+            deepArticleHtml: claimed.deepArticleHtml,
+            channelBodyHtml: claimed.bodyHtml,
+            summary: claimed.summary,
+            category: claimed.category,
+            rawSourceText: sourceItem?.bodyText ?? null,
+            language: channel.language,
+          });
           const link = await this.articles.savePublishedArticleLink({
             token: pendingArticleToken,
             postId: claimed.id,
@@ -641,10 +679,15 @@ export class PipelineService {
     }
   }
 
-  private async sendPostToTelegram(
+  private async sendPostPayloadToTelegram(
     channel: Channel,
-    post: ChannelPost,
-    replyMarkup?: InlineKeyboardMarkup,
+    payload: {
+      renderedHtml: string;
+      mediaType: 'photo' | 'video' | null;
+      mediaUrl: string | null;
+      fallbackImageUrl?: string | null;
+      logContext?: Record<string, unknown>;
+    },
   ): Promise<{ messageId: number; chatUsername: string | null }> {
     const extractUsername = (chat: unknown): string | null => {
       if (chat && typeof chat === 'object' && 'username' in chat) {
@@ -654,48 +697,59 @@ export class PipelineService {
       return null;
     };
 
-    if (post.mediaType === 'photo' && post.mediaUrl) {
+    if (payload.mediaType === 'photo' && payload.mediaUrl) {
       try {
         const msg = await this.api.call('sendPhoto', {
           chat_id: channel.telegramChatId,
-          photo: post.mediaUrl,
-          caption: post.renderedHtml,
+          photo: payload.mediaUrl,
+          caption: payload.renderedHtml,
           parse_mode: 'HTML',
-          reply_markup: replyMarkup,
         });
         return { messageId: msg.message_id, chatUsername: extractUsername(msg.chat) };
       } catch (err) {
         // If remote image URL fails Telegram fetch (400), degrade cleanly to text message
         if (!(err instanceof TelegramApiError && err.code === 400)) throw err;
         this.logger.warn('pipeline.publish.photo_fallback_to_text', {
-          postId: post.id,
+          ...payload.logContext,
           error: err.description,
         });
       }
-    } else if (post.mediaType === 'video' && post.mediaUrl) {
+    } else if (payload.mediaType === 'video' && payload.mediaUrl) {
       try {
         const msg = await this.api.call('sendVideo', {
           chat_id: channel.telegramChatId,
-          video: post.mediaUrl,
-          caption: post.renderedHtml,
+          video: payload.mediaUrl,
+          caption: payload.renderedHtml,
           parse_mode: 'HTML',
-          reply_markup: replyMarkup,
         });
         return { messageId: msg.message_id, chatUsername: extractUsername(msg.chat) };
       } catch (err) {
         if (!(err instanceof TelegramApiError && err.code === 400)) throw err;
-        this.logger.warn('pipeline.publish.video_fallback_to_text', {
-          postId: post.id,
+        this.logger.warn('pipeline.publish.video_fallback', {
+          ...payload.logContext,
           error: err.description,
         });
+        if (payload.fallbackImageUrl) {
+          try {
+            const msg = await this.api.call('sendPhoto', {
+              chat_id: channel.telegramChatId,
+              photo: payload.fallbackImageUrl,
+              caption: payload.renderedHtml,
+              parse_mode: 'HTML',
+            });
+            return { messageId: msg.message_id, chatUsername: extractUsername(msg.chat) };
+          } catch (imgErr) {
+            if (!(imgErr instanceof TelegramApiError && imgErr.code === 400)) throw imgErr;
+          }
+        }
       }
     }
 
     const sent = await this.api.call('sendMessage', {
       chat_id: channel.telegramChatId,
-      text: post.renderedHtml,
+      text: payload.renderedHtml,
       parse_mode: 'HTML',
-      reply_markup: replyMarkup,
+      link_preview_options: { is_disabled: true },
     });
     return { messageId: sent.message_id, chatUsername: extractUsername(sent.chat) };
   }
@@ -898,12 +952,12 @@ export class PipelineService {
           sourceName = activeSrc.name;
           sampleItem = {
             title: s.title,
-            bodyText: s.bodyPreview,
+            bodyText: s.fullBodyText || s.bodyPreview,
             summary: s.bodyPreview,
             canonicalUrl: s.url,
             author: null,
             tags: [],
-            media: [],
+            media: s.media ?? [],
           };
         }
       } catch {
@@ -969,7 +1023,7 @@ export class PipelineService {
         systemPrompt: prompt.systemPrompt,
         messages: prompt.messages,
         temperature: 0.4,
-        maxTokens: 1200,
+        maxTokens: 2400,
         enforceQuota: false,
       },
       validateProcessedOutput,
@@ -1026,23 +1080,36 @@ export class PipelineService {
    * 1. Channel configuration & live Telegram bot publishing permissions.
    * 2. AI provider & default model readiness.
    * 3. Content source extraction (or built-in sample if no sources added yet — NEVER silently swallows errors!).
-   * 4. Live AI generation + Telegram HTML formatting validation.
-   * 5. Optional live test post delivery to the channel (`opts.sendTestPost`).
+   * 4. Live AI generation + Telegram HTML formatting validation (channel caption + deep article).
+   * 5. Optional live test post delivery to the channel (`opts.sendTestPost`) with media & inline "More" link.
    */
   async runChannelDiagnostic(
     actorId: number,
     channelId: number,
-    opts?: { sendTestPost?: boolean },
+    opts?: {
+      sendTestPost?: boolean;
+      onProgress?: (ev: DiagnosticProgressEvent) => Promise<void> | void;
+    },
   ): Promise<ChannelDiagnosticResult> {
     const channel = await this.assertChannelAccess(actorId, channelId);
     const totalStarted = Date.now();
     const stages: DiagnosticStageResult[] = [];
     const technicalDetails: string[] = [];
 
+    const emit = async (ev: DiagnosticProgressEvent) => {
+      if (!opts?.onProgress) return;
+      try {
+        await opts.onProgress(ev);
+      } catch {
+        // Progress reporting must never abort diagnostic execution
+      }
+    };
+
     let canPublishToChannel = channel.botCanPost && channel.status !== 'archived';
     let liveChannelUsername = channel.username;
 
     // Stage 1: Live Telegram Channel & Bot Permissions
+    await emit({ stage: 'channel_permissions', phase: 'running', percent: 10 });
     const permStarted = Date.now();
     try {
       const botInfo = await this.getBotInfo();
@@ -1150,8 +1217,17 @@ export class PipelineService {
         }
       }
     }
+    const permStage = stages[stages.length - 1]!;
+    await emit({
+      stage: 'channel_permissions',
+      phase: 'done',
+      status: permStage.status,
+      percent: 20,
+      detail: permStage.detail,
+    });
 
     // Stage 2: AI Provider & Model Readiness
+    await emit({ stage: 'ai_connection', phase: 'running', percent: 25 });
     const readiness = await this.ai.inspectChannelAiReadiness(channel.id);
     if (!readiness.ready) {
       const code: DiagnosticFailureCode =
@@ -1179,8 +1255,17 @@ export class PipelineService {
         `AI candidate: ${readiness.provider!.name} [${readiness.provider!.adapter}] / ${readiness.model!.modelId}`,
       );
     }
+    const aiReadyStage = stages[stages.length - 1]!;
+    await emit({
+      stage: 'ai_connection',
+      phase: 'done',
+      status: aiReadyStage.status,
+      percent: 40,
+      detail: aiReadyStage.detail,
+    });
 
     // Stage 3: Content Source Extraction (NEVER silently swallow errors!)
+    await emit({ stage: 'content_extraction', phase: 'running', percent: 45 });
     let sourceName = '';
     let usedSyntheticSample = false;
     let sampleItem: Pick<
@@ -1199,12 +1284,12 @@ export class PipelineService {
           const s = testRes.samples[0]!;
           sampleItem = {
             title: s.title,
-            bodyText: s.bodyPreview,
+            bodyText: s.fullBodyText || s.bodyPreview,
             summary: s.bodyPreview,
             canonicalUrl: s.url,
             author: null,
             tags: [],
-            media: [],
+            media: s.media ?? [],
           };
           stages.push({
             key: 'content_extraction',
@@ -1213,7 +1298,7 @@ export class PipelineService {
             latencyMs: testRes.elapsedMs,
           });
           technicalDetails.push(
-            `Source "${activeSrc.name}": HTTP ${testRes.httpStatus}, extracted ${testRes.foundCount} items in ${testRes.elapsedMs}ms`,
+            `Source "${activeSrc.name}": HTTP ${testRes.httpStatus}, extracted ${testRes.foundCount} items, media=${sampleItem.media.length} in ${testRes.elapsedMs}ms`,
           );
         } else {
           stages.push({
@@ -1256,7 +1341,7 @@ export class PipelineService {
         usedSyntheticSample = true;
         sampleItem = buildSyntheticDiagnosticSample(channel);
         if (!sourceName) {
-          sourceName = channel.language.toLowerCase().startsWith('fa')
+          sourceName = isPersianLanguage(channel.language)
             ? 'نمونه آزمایشی داخلی'
             : 'Built-in Diagnostic Sample';
         }
@@ -1269,9 +1354,25 @@ export class PipelineService {
         }
       }
     }
+    const extStage = stages[stages.length - 1]!;
+    await emit({
+      stage: 'content_extraction',
+      phase: 'done',
+      status: extStage.status,
+      percent: 60,
+      detail: extStage.detail,
+    });
 
     // Stage 4: Live AI Generation & Telegram Formatting Validation
+    await emit({ stage: 'ai_generation', phase: 'running', percent: 65 });
+    let generatedTitle: string | null = null;
+    let generatedBodyHtml: string | null = null;
+    let generatedHashtags: string[] = [];
+    let generatedDeepHtml: string | null = null;
     let renderedHtml: string | null = null;
+    let postPreviewSnippet: string | null = null;
+    let mediaType: 'photo' | 'video' | null = null;
+    let mediaUrl: string | null = null;
     let aiProviderName: string | null = readiness.provider?.name ?? null;
     let aiModelId: string | null = readiness.model?.modelId ?? null;
     let relevanceScore: number | null = null;
@@ -1291,7 +1392,7 @@ export class PipelineService {
           status: 'warn',
           detail: `Blocked keyword matched: "${blockedKeyword}"`,
         });
-        renderedHtml = assembleTelegramPost({
+        const assembled = assembleTelegramPost({
           title: sampleItem.title,
           bodyHtml: sampleItem.bodyText,
           hashtags: [],
@@ -1300,7 +1401,11 @@ export class PipelineService {
           config: cfg,
           mediaType: null,
           mediaUrl: null,
-        }).renderedHtml;
+        });
+        generatedTitle = sampleItem.title;
+        generatedBodyHtml = assembled.bodyHtml;
+        renderedHtml = assembled.renderedHtml;
+        postPreviewSnippet = extractPlainSnippet(renderedHtml);
         stages.push({ key: 'formatting', status: 'ok' });
       } else {
         const aiStarted = Date.now();
@@ -1315,7 +1420,7 @@ export class PipelineService {
               systemPrompt: prompt.systemPrompt,
               messages: prompt.messages,
               temperature: 0.4,
-              maxTokens: 1200,
+              maxTokens: 2400,
               enforceQuota: false,
             },
             validateProcessedOutput,
@@ -1324,6 +1429,8 @@ export class PipelineService {
           aiModelId = execution.model;
           relevanceScore = data.relevanceScore;
           isAd = data.isAd;
+          generatedTitle = data.title;
+          generatedHashtags = data.hashtags;
           stages.push({
             key: 'ai_generation',
             status: 'ok',
@@ -1335,6 +1442,7 @@ export class PipelineService {
           );
 
           // Formatting validation stage
+          await emit({ stage: 'formatting', phase: 'running', percent: 78 });
           try {
             const mediaPick = selectPostMedia(sampleItem.media, cfg.mediaMode);
             const assembled = assembleTelegramPost({
@@ -1347,7 +1455,8 @@ export class PipelineService {
               mediaType: mediaPick.mediaType,
               mediaUrl: mediaPick.mediaUrl,
             });
-            const htmlCheck = validateTelegramHtml(assembled.renderedHtml, 4096);
+            const htmlLimit = assembled.mediaType ? 1024 : 4096;
+            const htmlCheck = validateTelegramHtml(assembled.renderedHtml, htmlLimit);
             if (!htmlCheck.valid) {
               stages.push({
                 key: 'formatting',
@@ -1357,13 +1466,26 @@ export class PipelineService {
               });
               technicalDetails.push(`Formatting error: ${htmlCheck.error}`);
             } else {
+              generatedBodyHtml = assembled.bodyHtml;
+              generatedDeepHtml = formatDeepArticleHtml({
+                title: data.title,
+                deepArticleHtml: data.deepArticle,
+                channelBodyHtml: assembled.bodyHtml,
+                summary: data.summary,
+                category: data.category,
+                rawSourceText: sampleItem.bodyText,
+                language: channel.language,
+              });
               renderedHtml = assembled.renderedHtml;
+              mediaType = assembled.mediaType;
+              mediaUrl = assembled.mediaUrl;
+              postPreviewSnippet = extractPlainSnippet(renderedHtml);
               wouldPublish =
                 !(cfg.adFilterEnabled && data.isAd) && data.relevanceScore >= cfg.minRelevanceScore;
               stages.push({
                 key: 'formatting',
                 status: 'ok',
-                detail: `${assembled.renderedHtml.length} chars`,
+                detail: `${assembled.renderedHtml.length} chars${mediaType ? ` + ${mediaType}` : ''}`,
               });
             }
           } catch (fmtErr) {
@@ -1400,11 +1522,21 @@ export class PipelineService {
       stages.push({ key: 'ai_generation', status: 'skipped' });
       stages.push({ key: 'formatting', status: 'skipped' });
     }
+    const fmtStage = stages[stages.length - 1]!;
+    await emit({
+      stage: 'formatting',
+      phase: 'done',
+      status: fmtStage.status,
+      percent: opts?.sendTestPost ? 85 : 100,
+      detail: fmtStage.detail,
+    });
 
-    // Stage 5: Optional Live Test Post to Telegram Channel
+    // Stage 5: Optional Live Test Post to Telegram Channel (with media + inline "بیشتر / More" link!)
     let testMessageId: number | null = null;
     let testPostUrl: string | null = null;
+    let deepArticleUrl: string | null = null;
     if (opts?.sendTestPost) {
+      await emit({ stage: 'telegram_publish', phase: 'running', percent: 90 });
       if (!renderedHtml) {
         stages.push({
           key: 'telegram_publish',
@@ -1420,25 +1552,73 @@ export class PipelineService {
         });
       } else {
         const pubStarted = Date.now();
+        let diagArticleToken: string | null = null;
+        let finalRendered = renderedHtml;
+        if (this.articles && cfg.continueReadingEnabled && generatedBodyHtml && generatedTitle) {
+          const botInfo = await this.getBotInfo();
+          if (botInfo?.username) {
+            diagArticleToken = this.articles.generateToken();
+            deepArticleUrl = this.articles.buildDeepLinkUrl(botInfo.username, diagArticleToken);
+            finalRendered = assembleTelegramPost({
+              title: generatedTitle,
+              bodyHtml: generatedBodyHtml,
+              hashtags: generatedHashtags,
+              sourceUrl: sampleItem?.canonicalUrl ?? null,
+              language: channel.language,
+              config: cfg,
+              mediaType,
+              mediaUrl,
+              continueReadingUrl: deepArticleUrl,
+            }).renderedHtml;
+            renderedHtml = finalRendered;
+          }
+        }
+        const fallbackImageUrl =
+          mediaType === 'video'
+            ? (sampleItem?.media.find((m) => m.type === 'image')?.url ?? null)
+            : null;
         try {
-          const sent = await this.api.call('sendMessage', {
-            chat_id: channel.telegramChatId,
-            text: renderedHtml,
-            parse_mode: 'HTML',
+          const sent = await this.sendPostPayloadToTelegram(channel, {
+            renderedHtml: finalRendered,
+            mediaType,
+            mediaUrl,
+            fallbackImageUrl,
+            logContext: { channelId: channel.id, diagnostic: true },
           });
-          testMessageId = sent.message_id;
-          const observedUser =
-            sent.chat && typeof sent.chat === 'object' && 'username' in sent.chat
-              ? ((sent.chat as { username?: string }).username ?? liveChannelUsername)
-              : liveChannelUsername;
-          testPostUrl = buildTelegramPostUrl(channel.telegramChatId, sent.message_id, observedUser);
+          testMessageId = sent.messageId;
+          const observedUser = sent.chatUsername ?? liveChannelUsername;
+          testPostUrl = buildTelegramPostUrl(channel.telegramChatId, sent.messageId, observedUser);
+
+          // Persist deep-link article for diagnostic test post using negative channel ID sentinel
+          if (this.articles && diagArticleToken && generatedDeepHtml && generatedTitle) {
+            await this.articles
+              .savePublishedArticleLink({
+                token: diagArticleToken,
+                postId: -channel.id,
+                channel,
+                telegramMessageId: sent.messageId,
+                observedChannelUsername: observedUser,
+                title: generatedTitle,
+                fullBodyHtml: generatedDeepHtml,
+                sourceUrl: sampleItem?.canonicalUrl ?? null,
+                mediaType,
+                mediaUrl,
+              })
+              .catch((linkErr) => {
+                this.logger.warn('pipeline.diagnostic_article_link_failed', {
+                  channelId: channel.id,
+                  error: linkErr instanceof Error ? linkErr.message : String(linkErr),
+                });
+              });
+          }
+
           stages.push({
             key: 'telegram_publish',
             status: 'ok',
-            detail: `Message #${sent.message_id}`,
+            detail: `Message #${sent.messageId}`,
             latencyMs: Math.max(1, Date.now() - pubStarted),
           });
-          technicalDetails.push(`Live test message sent: message_id=${sent.message_id}`);
+          technicalDetails.push(`Live test message sent: message_id=${sent.messageId}`);
         } catch (err) {
           const elapsed = Math.max(1, Date.now() - pubStarted);
           if (err instanceof TelegramApiError) {
@@ -1465,6 +1645,14 @@ export class PipelineService {
           }
         }
       }
+      const pubStage = stages[stages.length - 1]!;
+      await emit({
+        stage: 'telegram_publish',
+        phase: 'done',
+        status: pubStage.status,
+        percent: 100,
+        detail: pubStage.detail,
+      });
     }
 
     const ok = stages.every((s) => s.status !== 'fail');
@@ -1489,7 +1677,12 @@ export class PipelineService {
       stages,
       sourceName,
       usedSyntheticSample,
+      title: generatedTitle,
       renderedHtml,
+      postPreviewSnippet,
+      mediaType,
+      mediaUrl,
+      deepArticleUrl,
       aiProviderName,
       aiModelId,
       relevanceScore,
@@ -1515,6 +1708,9 @@ export class PipelineService {
         chat_id: channel.telegramChatId,
         message_id: telegramMessageId,
       });
+      if (this.articles) {
+        await this.articles.deactivateForPost(-channel.id).catch(() => undefined);
+      }
       return true;
     } catch (err) {
       this.logger.warn('pipeline.diagnostic_delete_failed', {
@@ -1613,14 +1809,20 @@ export class PipelineService {
   }
 }
 
-function buildFullArticleBody(post: ChannelPost, sourceItem: ContentItem | null): string {
-  const rawExtracted = sourceItem?.bodyText?.trim() ?? '';
-  const postPlainLen = post.bodyHtml.replace(/<[^>]+>/g, '').trim().length;
-  // Prefer the full extracted article when it contains substantially more content than the short post teaser
-  if (rawExtracted.length > postPlainLen + 120) {
-    return `${post.bodyHtml}\n\n${escapeHtml(rawExtracted)}`;
-  }
-  return post.bodyHtml || escapeHtml(rawExtracted) || post.renderedHtml;
+function extractPlainSnippet(html: string, maxChars = 220): string {
+  const plain = html
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (plain.length <= maxChars) return plain;
+  return `${plain.slice(0, maxChars - 1).trimEnd()}…`;
 }
 
 function buildSyntheticDiagnosticSample(
@@ -1629,7 +1831,7 @@ function buildSyntheticDiagnosticSample(
   ContentItem,
   'title' | 'bodyText' | 'summary' | 'canonicalUrl' | 'author' | 'tags' | 'media'
 > {
-  const isFa = channel.language.toLowerCase().startsWith('fa');
+  const isFa = isPersianLanguage(channel.language);
   const topicHint =
     channel.contentConfig.topics.length > 0 ? channel.contentConfig.topics.join('، ') : '';
   if (isFa) {

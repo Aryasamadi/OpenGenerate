@@ -3,8 +3,9 @@ import type { Translator } from '../i18n/index.js';
 import type { ChannelService } from '../services/channels.js';
 import type { QaService } from '../services/qa.js';
 import type { User } from '../storage/repositories.js';
+import type { BotApi } from '../telegram/api.js';
 import type { DialogState, DialogStore } from './dialog.js';
-import type { ScreenView } from './panel.js';
+import { inlineButton, type ScreenView } from './panel.js';
 import {
   renderChannelQaHistory,
   renderChannelQaHub,
@@ -16,6 +17,7 @@ const COOLDOWN_STEPS = [15, 30, 60, 120, 300] as const;
 const MAX_WORDS_STEPS = [80, 150, 250, 400] as const;
 
 export interface QaHandlerDeps {
+  api?: BotApi;
   dialogs: DialogStore;
   channels: ChannelService;
   qa: QaService;
@@ -23,6 +25,15 @@ export interface QaHandlerDeps {
 
 export class QaBotHandlers {
   constructor(private readonly deps: QaHandlerDeps) {}
+
+  private async sendTyping(chatId: number): Promise<void> {
+    if (!this.deps.api) return;
+    try {
+      await this.deps.api.call('sendChatAction', { chat_id: chatId, action: 'typing' });
+    } catch {
+      // ignore in mocked environments
+    }
+  }
 
   async handleCallback(
     user: User,
@@ -62,6 +73,7 @@ export class QaBotHandlers {
             });
         return {
           view: renderChannelQaHub(dash, tr, banner),
+          toast: status.error ? tr('toast_qa_group_err') : tr('toast_qa_group_ok'),
           alert: Boolean(status.error),
         };
       }
@@ -73,7 +85,10 @@ export class QaBotHandlers {
           qaTriggerMode: nextMode,
         });
         const dash = await this.deps.qa.getChannelQaDashboard(user.id, channelId);
-        return { view: renderChannelQaHub(dash, tr) };
+        return {
+          view: renderChannelQaHub(dash, tr),
+          toast: tr('toast_saved'),
+        };
       }
 
       case 'cd': {
@@ -86,7 +101,10 @@ export class QaBotHandlers {
           qaCooldownSec: nextSec,
         });
         const dash = await this.deps.qa.getChannelQaDashboard(user.id, channelId);
-        return { view: renderChannelQaHub(dash, tr) };
+        return {
+          view: renderChannelQaHub(dash, tr),
+          toast: tr('toast_qa_cooldown', { sec: nextSec }),
+        };
       }
 
       case 'mw': {
@@ -99,7 +117,10 @@ export class QaBotHandlers {
           qaMaxAnswerWords: nextWords,
         });
         const dash = await this.deps.qa.getChannelQaDashboard(user.id, channelId);
-        return { view: renderChannelQaHub(dash, tr) };
+        return {
+          view: renderChannelQaHub(dash, tr),
+          toast: tr('toast_qa_max_words', { words: nextWords }),
+        };
       }
 
       case 'sc': {
@@ -108,14 +129,33 @@ export class QaBotHandlers {
           qaOnlyTrackedPosts: !cur.contentConfig.qaOnlyTrackedPosts,
         });
         const dash = await this.deps.qa.getChannelQaDashboard(user.id, channelId);
-        return { view: renderChannelQaHub(dash, tr) };
+        return {
+          view: renderChannelQaHub(dash, tr),
+          toast: tr('toast_saved'),
+        };
       }
 
       case 'pr': {
         const ch = await this.deps.channels.getChannelForActor(user.id, channelId);
+        const current = ch.contentConfig.qaSystemPrompt ?? tr('qa_prompt_default_sample');
         await this.deps.dialogs.set(user.id, { kind: 'channel_edit_qa_prompt', channelId });
         return {
-          view: renderPrompt(tr('qa_prompt_prompt', { title: ch.title }), tr, `qa:v:${channelId}`),
+          view: renderPrompt(
+            tr('qa_prompt_prompt', { title: ch.title, current }),
+            tr,
+            `qa:v:${channelId}`,
+            [inlineButton(tr('btn_reset_default'), `qa:rst:${channelId}`)],
+          ),
+        };
+      }
+
+      case 'rst': {
+        await this.deps.channels.updateContentConfig(user.id, channelId, { qaSystemPrompt: null });
+        await this.deps.dialogs.clear(user.id);
+        const dash = await this.deps.qa.getChannelQaDashboard(user.id, channelId);
+        return {
+          view: renderChannelQaHub(dash, tr),
+          toast: tr('toast_reset_ok'),
         };
       }
 
@@ -160,6 +200,7 @@ export class QaBotHandlers {
       }
 
       case 'qa_test_question': {
+        await this.sendTyping(message.chat.id);
         const res = await this.deps.qa.testQaOnLatestPost(user.id, dialog.channelId, text);
         await this.deps.dialogs.clear(user.id);
         const ch = await this.deps.channels.getChannelForActor(user.id, dialog.channelId);

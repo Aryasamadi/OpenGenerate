@@ -2,7 +2,13 @@ import type { Message } from '@grammyjs/types';
 import type { Translator } from '../i18n/index.js';
 import type { KvStore } from '../ports.js';
 import { DomainError } from '../services/errors.js';
-import type { ChannelDiagnosticResult, PipelineService } from '../services/pipeline.js';
+import type {
+  ChannelDiagnosticResult,
+  DiagnosticProgressEvent,
+  DiagnosticStageKey,
+  DiagnosticStageResult,
+  PipelineService,
+} from '../services/pipeline.js';
 import type { User } from '../storage/repositories.js';
 import type { BotApi } from '../telegram/api.js';
 import type { DialogState, DialogStore } from './dialog.js';
@@ -10,7 +16,9 @@ import type { ScreenView } from './panel.js';
 import {
   decodePostFilter,
   renderChannelDiagnostic,
+  renderChannelDiagnosticQuickReport,
   renderChannelPostsList,
+  renderDiagnosticProgress,
   renderPostDetail,
 } from './screens/pipeline-screens.js';
 import { renderPrompt } from './screens/user-screens.js';
@@ -44,7 +52,8 @@ export class PipelineBotHandlers {
     user: User,
     parts: string[],
     tr: Translator,
-  ): Promise<{ view: ScreenView; toast?: string; alert?: boolean }> {
+    chatId: number = user.id,
+  ): Promise<{ view: ScreenView | null; toast?: string; alert?: boolean }> {
     const action = parts[1];
     switch (action) {
       case 'l': {
@@ -57,6 +66,7 @@ export class PipelineBotHandlers {
 
       case 'proc': {
         const channelId = parsePosInt(parts[2], 0);
+        await this.sendTyping(chatId);
         const summary = await this.deps.pipeline.processChannelPending(user.id, channelId, 5);
         const res = await this.deps.pipeline.listChannelPosts(user.id, channelId, 'pending', 1);
         return {
@@ -82,17 +92,112 @@ export class PipelineBotHandlers {
 
       case 'e2e': {
         const channelId = parsePosInt(parts[2], 0);
-        await this.sendTyping(user.id);
+        const channelInfo = await this.deps.pipeline.listChannelPosts(
+          user.id,
+          channelId,
+          'pending',
+          1,
+        );
+        const channelTitle = channelInfo.channel.title;
+
+        await this.sendTyping(chatId);
+        const completed = new Map<DiagnosticStageKey, DiagnosticStageResult['status']>();
+        let statusMessageId: number | null = null;
+        let lastProgressText = '';
+
+        if (this.deps.api) {
+          try {
+            const initialText = renderDiagnosticProgress(
+              channelTitle,
+              5,
+              'channel_permissions',
+              completed,
+              tr,
+            );
+            const sent = await this.deps.api.call('sendMessage', {
+              chat_id: chatId,
+              text: initialText,
+              parse_mode: 'HTML',
+              link_preview_options: { is_disabled: true },
+            });
+            statusMessageId = sent.message_id;
+            lastProgressText = initialText;
+          } catch {
+            statusMessageId = null;
+          }
+        }
+
+        const onProgress = async (ev: DiagnosticProgressEvent) => {
+          if (ev.phase === 'done' && ev.status) {
+            completed.set(ev.stage, ev.status);
+          }
+          if (
+            ev.phase === 'running' &&
+            (ev.stage === 'ai_generation' || ev.stage === 'telegram_publish')
+          ) {
+            await this.sendTyping(chatId);
+          }
+          if (!this.deps.api || statusMessageId === null) return;
+          const nextText = renderDiagnosticProgress(
+            channelTitle,
+            ev.percent,
+            ev.phase === 'running' ? ev.stage : null,
+            completed,
+            tr,
+          );
+          if (nextText === lastProgressText) return;
+          lastProgressText = nextText;
+          try {
+            await this.deps.api.call('editMessageText', {
+              chat_id: chatId,
+              message_id: statusMessageId,
+              text: nextText,
+              parse_mode: 'HTML',
+              link_preview_options: { is_disabled: true },
+            });
+          } catch {
+            // Ignore transient editMessageText conflicts
+          }
+        };
+
         const res = await this.deps.pipeline.runChannelDiagnostic(user.id, channelId, {
-          sendTestPost: false,
+          sendTestPost: true,
+          onProgress,
         });
         await this.deps.kv?.set(this.diagCacheKey(user.id, channelId), res, DIAG_CACHE_TTL);
-        return { view: renderChannelDiagnostic(res, tr, { showTech: false }) };
+
+        const reportView = renderChannelDiagnosticQuickReport(res, tr, { showTech: false });
+        const toast = res.ok
+          ? res.testMessageId !== null
+            ? tr('diag_toast_published')
+            : tr('diag_toast_ok')
+          : tr('diag_toast_fail');
+
+        if (this.deps.api && statusMessageId !== null) {
+          try {
+            await this.deps.api.call('editMessageText', {
+              chat_id: chatId,
+              message_id: statusMessageId,
+              text: reportView.text,
+              parse_mode: 'HTML',
+              reply_markup: reportView.keyboard
+                ? { inline_keyboard: reportView.keyboard }
+                : undefined,
+              link_preview_options: { is_disabled: true },
+            });
+            // Keep the channel panel above completely intact!
+            return { view: null, toast, alert: !res.ok };
+          } catch {
+            // Fall through to normal panel render if editing status message fails
+          }
+        }
+
+        return { view: reportView, toast, alert: !res.ok };
       }
 
       case 'e2es': {
         const channelId = parsePosInt(parts[2], 0);
-        await this.sendTyping(user.id);
+        await this.sendTyping(chatId);
         const res = await this.deps.pipeline.runChannelDiagnostic(user.id, channelId, {
           sendTestPost: true,
         });
@@ -101,7 +206,11 @@ export class PipelineBotHandlers {
           res.testMessageId !== null
             ? tr('diag_live_sent_ok', { msgId: res.testMessageId })
             : undefined;
-        return { view: renderChannelDiagnostic(res, tr, { showTech: false, banner }) };
+        return {
+          view: renderChannelDiagnosticQuickReport(res, tr, { showTech: false, banner }),
+          toast: res.ok ? tr('diag_toast_published') : tr('diag_toast_fail'),
+          alert: !res.ok,
+        };
       }
 
       case 'e2et': {
@@ -117,7 +226,7 @@ export class PipelineBotHandlers {
           });
           await this.deps.kv?.set(this.diagCacheKey(user.id, channelId), cached, DIAG_CACHE_TTL);
         }
-        return { view: renderChannelDiagnostic(cached, tr, { showTech }) };
+        return { view: renderChannelDiagnosticQuickReport(cached, tr, { showTech }) };
       }
 
       case 'e2ed': {
@@ -138,7 +247,7 @@ export class PipelineBotHandlers {
             : cached;
           await this.deps.kv?.set(this.diagCacheKey(user.id, channelId), updated, DIAG_CACHE_TTL);
           return {
-            view: renderChannelDiagnostic(updated, tr, {
+            view: renderChannelDiagnosticQuickReport(updated, tr, {
               showTech: false,
               banner: deleted ? tr('diag_live_deleted_ok') : tr('diag_live_delete_fail'),
             }),

@@ -6,6 +6,7 @@ import {
 } from '../ingestion/fetcher.js';
 import {
   type ExtractedItem,
+  type MediaAttachment,
   normalizeSourceConfig,
   type SourceConfig,
   type SourceCredentials,
@@ -46,6 +47,8 @@ export interface SourceTestSample {
   title: string;
   url: string | null;
   bodyPreview: string;
+  fullBodyText?: string;
+  media?: MediaAttachment[];
   mediaCount: number;
   publishedAt: number | null;
   isDuplicate: boolean;
@@ -449,11 +452,14 @@ export class SourceService {
       else newCount++;
 
       if (samples.length < 5) {
+        const fullBody = (item.bodyText || item.summary || '').trim();
         samples.push({
           title: item.title,
           url: safeCanonicalizeUrl(item.url),
-          bodyPreview: (item.bodyText || item.summary || '').slice(0, 140),
+          bodyPreview: fullBody.slice(0, 140),
+          fullBodyText: fullBody.slice(0, 6000),
           mediaCount: item.media.length,
+          media: item.media.slice(0, 5),
           publishedAt: item.publishedAt,
           isDuplicate: isDup,
         });

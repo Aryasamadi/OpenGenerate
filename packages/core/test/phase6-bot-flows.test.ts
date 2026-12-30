@@ -139,12 +139,13 @@ describe('Phase 6 Bot UI flows: E2E test, Process Discovered, Review Queue, Edit
     });
     await app.sources.pollSourceManual(42, src.id);
 
-    // 1. Tap E2E Pipeline Test from Channel Detail -> shows dry-run preview
+    // 1. Tap Full Channel Test -> sends live progress bar status message & edits to Quick Report
     await click(`pip:e2e:${channel.id}`);
     const e2eScreen = calls.filter((c) => c.method === 'editMessageText').at(-1);
     expect(String(e2eScreen?.params?.text)).toContain('Channel &amp; AI Diagnostic');
-    expect(String(e2eScreen?.params?.text)).toContain('Everything is ready!');
+    expect(String(e2eScreen?.params?.text)).toContain('Test completed &amp; published!');
     expect(String(e2eScreen?.params?.text)).toContain('Processed UI Headline');
+    expect(String(e2eScreen?.params?.text)).toContain('100%');
 
     // 2. Tap Process Discovered -> creates pending_review post -> open detail
     await click(`pip:proc:${channel.id}`);
@@ -161,9 +162,9 @@ describe('Phase 6 Bot UI flows: E2E test, Process Discovered, Review Queue, Edit
     await click(`pip:pn:${postId}`);
 
     // Verify published to the actual Telegram channel (-100888999)!
-    const channelPostCall = calls.find(
-      (c) => c.method === 'sendMessage' && Number(c.params?.chat_id) === -100888999,
-    );
+    const channelPostCall = calls
+      .filter((c) => c.method === 'sendMessage' && Number(c.params?.chat_id) === -100888999)
+      .at(-1);
     expect(channelPostCall).toBeDefined();
     expect(String(channelPostCall?.params?.text)).toContain('<b>Final Approved Copy</b>');
     expect((await app.pipeline.getPostForActor(42, postId)).post.status).toBe('published');

@@ -390,18 +390,18 @@ describe('Phase 5 Multi-Provider AI Service: custom base URLs, searchable catalo
       (await app.ai.getProviderForActor(1, oaProvider.id)).provider.circuitOpenUntil,
     ).toBeNull();
 
-    // 6. Private BYOK Plan Guard & Routing Preference:
+    // 6. Private BYOK is FREE for ALL users (including Free plan) with strict channel -> public fallback priority:
     const freeChan = (await app.channels.registerChannel(10, -100100100)).channel;
     const proChan = (await app.channels.registerChannel(20, -100200200)).channel;
-    await expect(
-      app.ai.createProvider(10, {
-        scope: 'channel',
-        channelId: freeChan.id,
-        name: 'Denied Free BYOK',
-        adapter: 'gemini',
-        apiKey: 'x',
-      }),
-    ).rejects.toThrow(/Private AI/i);
+    const freeByok = await app.ai.createProvider(10, {
+      scope: 'channel',
+      channelId: freeChan.id,
+      name: 'Free User BYOK',
+      adapter: 'gemini',
+      apiKey: 'free-user-key',
+    });
+    expect(freeByok.scope).toBe('channel');
+    expect(freeByok.channelId).toBe(freeChan.id);
 
     const byok = await app.ai.createProvider(20, {
       scope: 'channel',

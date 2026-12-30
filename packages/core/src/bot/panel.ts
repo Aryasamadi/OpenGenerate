@@ -68,7 +68,7 @@ export class PanelManager {
     user: User,
     chatId: number,
     view: ScreenView,
-    opts: { mode: 'edit' | 'fresh'; callbackMessageId?: number },
+    opts: { mode: 'edit' | 'fresh'; callbackMessageId?: number; preservePrevious?: boolean },
   ): Promise<number> {
     const replyMarkup = toMarkup(view.keyboard);
     const text = clampText(view.text);
@@ -100,7 +100,12 @@ export class PanelManager {
       }
     }
 
-    if (opts.mode === 'fresh' && user.panelChatId === chatId && user.panelMessageId !== null) {
+    if (
+      opts.mode === 'fresh' &&
+      !opts.preservePrevious &&
+      user.panelChatId === chatId &&
+      user.panelMessageId !== null
+    ) {
       try {
         await this.api.call('deleteMessage', {
           chat_id: chatId,

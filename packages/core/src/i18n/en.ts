@@ -11,9 +11,9 @@ export const en = {
 
   // Home
   home_title: '✈️ <b>OpenGenerate</b>',
-  home_greeting: 'Hello, {name}.',
+  home_greeting: 'Welcome, {name} 👋',
   home_subtitle:
-    'Manage your Telegram channels, content sources, and automatic publishing from one place.',
+    'Your smart assistant for turning websites and feeds into beautifully formatted Telegram channel posts — automatically.',
   home_role_admin: '🛡️ Role: <b>Super Administrator</b>',
   home_role_channel_admin: '📢 Panel: <b>Ready</b>',
   home_role_user: '👤 Account: <b>Standard</b>',
@@ -46,15 +46,29 @@ export const en = {
   settings_body: 'Current language: <b>{locale}</b>\n\nChoose your preferred language:',
 
   // Help
-  help_title: '❓ <b>Help &amp; Commands</b>',
+  help_title: '📖 <b>OpenGenerate Complete Guide</b>',
   help_body:
-    '<b>Quick Commands</b>\n' +
-    '• /start — Main menu\n' +
-    '• /create — Create or open your channel panel\n' +
+    '<blockquote><b>What does OpenGenerate do?</b>\n' +
+    'OpenGenerate monitors your favorite websites, RSS feeds, sitemaps, or APIs, rewrites each story with AI in your chosen language and writing style, and publishes clean, eye-catching posts to your Telegram channel automatically.</blockquote>\n\n' +
+    '<b>🚀 Quick 3-Step Setup</b>\n' +
+    '▫️ <b>1. Register your channel:</b> Tap <b>My Channels → Register Channel</b> and add this bot as an admin with <i>Post Messages</i> permission.\n' +
+    '▫️ <b>2. Add content sources:</b> Connect any RSS feed, news website, sitemap, or JSON API.\n' +
+    '▫️ <b>3. Run a Full Test:</b> Tap <b>Run Full Test</b> inside your channel to verify permissions, AI writing, formatting, and live posting step-by-step.\n\n' +
+    '<b>✨ Two-Layer Smart Publishing</b>\n' +
+    '▫️ <b>In your channel:</b> Publishes the article’s photo or video with a concise, richly formatted summary (up to 1024 characters) and an inline <b>More…</b> link at the bottom.\n' +
+    '▫️ <b>Inside the bot (Deep Article):</b> When readers tap <b>More…</b>, they receive a distinct, categorized, in-depth article (up to ~4000 characters) — never just a copy of the channel caption.\n\n' +
+    '<b>🤖 Free Custom AI Providers (BYOK)</b>\n' +
+    'Connecting your own AI API key (OpenAI, OpenRouter, Gemini, Anthropic, or any compatible endpoint) is <b>free on every plan</b>.\n' +
+    '▫️ Priority is always: <b>Your primary provider → Your backup providers → Platform fallback last</b>.\n\n' +
+    '<b>💬 Linked Discussion Group Q&amp;A</b>\n' +
+    'Enable Discussion Q&amp;A in your channel settings so the bot answers reader questions under your posts with clear, structured replies.\n\n' +
+    '<b>🔑 Commands</b>\n' +
+    '• /start — Open a fresh main menu\n' +
     '• /channels — Manage your channels\n' +
-    '• /subscribe — View plans, quotas, wallet &amp; referrals\n' +
-    '• /profile — Your account details\n' +
-    '• /lang — Change interface language\n' +
+    '• /subscribe — Plans, quotas, wallet &amp; referrals\n' +
+    '• /transfer — Transfer or recover channel ownership\n' +
+    '• /profile — View your account info\n' +
+    '• /lang — Switch bot interface language\n' +
     '• /support — Contact support\n' +
     '• /paysupport — Billing &amp; payment help\n' +
     '• /cancel — Cancel current input\n' +
@@ -230,11 +244,11 @@ export const en = {
   sub_hub_body:
     '<b>Active Plan:</b> {planName} ({expiry})\n' +
     '<b>Wallet Balance:</b> <code>{balance} ⭐</code>\n\n' +
-    '<b>Today’s Usage & Quotas</b>\n' +
+    '<b>Today’s Usage &amp; Quotas</b>\n' +
     '• Max Channels: <code>{maxChannels}</code> · Sources/Channel: <code>{maxSources}</code>\n' +
     '• AI Requests Today: <code>{usedAi} / {limitAi}</code>\n' +
     '• Posts Published Today: <code>{usedPosts} / {limitPosts}</code>\n' +
-    '• Private AI (BYOK): {privateAi} · Discussion Q&amp;A: {qa}',
+    '• Custom AI (BYOK): {privateAi} (Free for all) · Discussion Q&amp;A: {qa}',
   sub_expiry_unlimited: 'No expiration',
   sub_expiry_date: 'Expires {date}',
   yes_badge: '✅ Yes',
@@ -254,14 +268,14 @@ export const en = {
     '<b>Quotas &amp; Features</b>\n' +
     '• Channels: <code>{maxChannels}</code> · Sources/Channel: <code>{maxSources}</code>\n' +
     '• Daily AI Requests: <code>{dailyAi}</code> · Daily Posts: <code>{dailyPosts}</code>\n' +
-    '• Private AI (BYOK): {privateAi} · Discussion Q&amp;A: {qa}',
+    '• Custom AI (BYOK): {privateAi} (Free for all) · Discussion Q&amp;A: {qa}',
   plan_promo_applied:
     '🎟️ Promo <code>{code}</code> applied: <b>-{discount} ⭐</b> → Final: <b>{final} ⭐</b>',
   btn_pay_stars: '⭐ Pay {amount} Stars',
   btn_pay_wallet: '💰 Pay from Wallet ({balance} ⭐)',
   btn_apply_promo: '🎟️ Apply Promo Code',
   btn_clear_promo: '✖️ Remove Promo',
-  btn_submit_receipt: '🧾 Submit Manual Receipt',
+  btn_submit_receipt: '📤 Send Receipt',
   promo_prompt: '🎟️ <b>Apply Promo Code</b>\n\nSend your promotional or discount code below:',
   promo_applied_ok: '✅ Promo code applied.',
   payment_success_plan: '✅ Payment received! Your <b>{planName}</b> subscription is now active.',
@@ -294,9 +308,9 @@ export const en = {
   receipts_user_title: '🧾 <b>My Payment Receipts</b>',
   receipts_user_empty: 'You have not submitted any manual receipts yet.',
   receipt_prompt_submit:
-    '🧾 <b>Submit Payment Receipt</b>\nAmount: <code>{amount} ⭐</code>\n\n' +
+    '📤 <b>Send Your Payment Receipt</b>\nAmount: <code>{amount} ⭐</code>\n\n' +
     '{instructions}\n\n' +
-    'Send a photo with caption or a text reference number:',
+    'Now send a <b>photo / file</b> of your receipt (caption is optional) <b>or</b> a <b>text message / transaction ID</b>:',
   receipt_prompt_topup_amount:
     '🧾 <b>Manual Wallet Top-Up Receipt</b>\n\nSend <code>AMOUNT | REFERENCE</code> (for example: <code>250 | TX-99182</code>), or send a receipt photo with caption <code>250 | TX-99182</code>:',
   receipt_submitted_ok:
@@ -424,14 +438,20 @@ export const en = {
   btn_ch_set_tz: '🕒 Set Time Zone',
   btn_ch_set_quiet: '🌙 Set Quiet Hours',
   ch_tz_prompt:
-    '🕒 <b>Set Channel Time Zone</b>\n\nSend a valid IANA time zone (e.g. <code>Asia/Tehran</code>, <code>UTC</code>, <code>Europe/London</code>):',
+    '🕒 <b>Channel Time Zone</b>\n' +
+    'Current: <code>{current}</code> (Default: <code>UTC</code>)\n\n' +
+    '<blockquote><b>What this controls:</b> Quiet hours and daily posting schedules use this local time zone so posts go out when your audience is awake.</blockquote>\n\n' +
+    'Send an IANA time zone such as <code>Asia/Tehran</code>, <code>Europe/London</code>, or <code>America/New_York</code> — or tap <b>Reset to Default</b> below:',
   ch_quiet_prompt:
-    '🌙 <b>Set Quiet Hours</b>\n\nSend <code>START-END</code> in 24h local time (e.g. <code>23-7</code>), or send <code>off</code> to disable:',
+    '🌙 <b>Quiet Hours</b>\n' +
+    'Current: <code>{current}</code> (Default: <code>OFF</code>)\n\n' +
+    '<blockquote><b>What this controls:</b> No posts are sent during quiet hours; any ready posts are queued and published automatically right after quiet hours end.</blockquote>\n\n' +
+    'Send <code>START-END</code> in 24-hour local time (e.g. <code>23-7</code> for 11 PM to 7 AM), send <code>off</code>, or tap <b>Reset to Default</b>:',
 
   ch_cnt_title: '🧠 <b>Content &amp; AI Settings</b> — {title}',
   ch_cnt_body:
     '• Topics: <code>{topics}</code>\n' +
-    '• Style: <b>{style}</b> · Max Words: <code>{maxWords}</code> · Hashtags: <code>{maxHashtags}</code>\n' +
+    '• Style: <b>{style}</b> · Max Words: <code>{maxWords}</code> · Hashtags: {hashtags}\n' +
     '• Ad Filter: {adFilter} · Min Relevance: <code>{minRel}%</code>\n' +
     '• Discussion Q&amp;A: {qa}\n' +
     '• Signature: {sig}\n' +
@@ -441,19 +461,30 @@ export const en = {
   btn_ch_adfilter: '🚫 Ad Filter: {state}',
   btn_ch_qa: '💬 Discussion Q&A: {state}',
   btn_ch_signature: '🖋️ Signature',
-  btn_ch_prompt: '🤖 AI Prompt',
+  btn_ch_prompt: '🤖 AI Instructions',
   ch_topics_prompt:
-    '🏷️ <b>Set Channel Topics</b>\n\nSend comma-separated topics (e.g. <code>AI, Startups, Tech</code>) or send <code>clear</code>:',
+    '🏷️ <b>Channel Topics Filter</b>\n' +
+    'Current: <code>{current}</code>\n\n' +
+    '<blockquote><b>What this controls:</b> When topics are set, AI scores every article against them and skips off-topic news. When left at default (Auto), all stories from your sources are accepted.</blockquote>\n\n' +
+    'Send comma-separated topics (e.g. <code>AI, Startups, Cybersecurity</code>), send <code>clear</code>, or tap <b>Reset to Default</b>:',
   ch_signature_prompt:
-    '🖋️ <b>Set Channel Signature</b>\n\nSend Telegram HTML footer text (max 300 chars, e.g. <code>📣 @mychannel</code>) or send <code>clear</code>:',
+    '🖋️ <b>Channel Footer Signature</b>\n' +
+    'Current: <code>{current}</code>\n\n' +
+    '<blockquote><b>What this controls:</b> Automatically appended to the bottom of every channel post (and counted safely inside Telegram’s caption limit).</blockquote>\n\n' +
+    'Send your footer text (max 300 chars, supports Telegram HTML, e.g. <code>📣 @mychannel</code>), send <code>clear</code>, or tap <b>Reset to Default</b>:',
   ch_prompt_prompt:
-    '🤖 <b>Set Channel AI Instructions</b>\n\nSend custom prompt instructions (max 1500 chars) or send <code>clear</code>:',
+    '🤖 <b>Custom AI Editorial Instructions</b>\n\n' +
+    '<b>Active setting:</b>\n<blockquote>{current}</blockquote>\n\n' +
+    '<b>How to customize:</b> Write plain instructions telling the AI how to write for your audience — no technical prompt syntax needed!\n' +
+    '▫️ <i>Example 1:</i> <code>Write for non-technical readers, open with the biggest takeaway, and end with 1 practical tip.</code>\n' +
+    '▫️ <i>Example 2:</i> <code>Keep a sharp analytical tone, avoid hype, and highlight numbers and dates clearly.</code>\n\n' +
+    'Send your custom instructions (up to 1500 chars), send <code>clear</code>, or tap <b>Reset to Default</b>:',
 
   ch_transfer_issued:
     '🔁 <b>One-Time Ownership Transfer Token</b>\n\n' +
     'Channel: <b>{title}</b>\n' +
     'Token (shown once, valid 15 min):\n<code>{token}</code>\n\n' +
-    'Share this token privately with another Telegram administrator of the channel. They can redeem it via <b>My Channels → Claim Token</b>.',
+    'Share this token privately with another Telegram administrator of the channel. They can redeem it by sending /transfer and tapping <b>Claim Token</b>.',
   btn_ch_revoke_tokens: '❌ Revoke Active Tokens',
   ch_tokens_revoked: 'Active ownership tokens revoked.',
   ch_claim_prompt:
@@ -566,7 +597,7 @@ export const en = {
   ai_pub_empty:
     'No public AI providers configured yet. Add any OpenAI-compatible, Anthropic, or Gemini endpoint (including custom Base URLs).',
   ai_ch_empty:
-    'No private AI providers configured for this channel. Your channel uses platform public providers by default.',
+    'No personal AI providers added yet. Adding your own API key is <b>100% free for all users</b>! Your own providers are always used first, with platform AI as the final fallback.',
   ai_ch_byok_locked:
     '\n\n🔒 <i>Private BYOK AI providers require a subscription plan with Private AI enabled.</i>',
   ai_ch_prefer_private: '• Routing Preference: <b>{mode}</b>',
@@ -754,7 +785,11 @@ export const en = {
     '✅ <b>Discussion Group Access OK</b> ({group})\n• Bot in group: ✅ · Can send: ✅ · Admin: {admin}',
   qa_group_warn_banner: '⚠️ <b>Discussion Group Check</b>\n• Issue: {error}',
   qa_prompt_prompt:
-    '📝 <b>Custom Q&amp;A Instructions</b> — {title}\n\nSend channel-specific Q&amp;A guidelines (tone, boundaries, disclaimer — max 1000 chars) or send <code>clear</code>:',
+    '📝 <b>Custom Discussion Q&amp;A Instructions</b> — {title}\n\n' +
+    '<b>Active setting:</b>\n<blockquote>{current}</blockquote>\n\n' +
+    '<b>How to customize:</b> Tell the bot how it should answer readers in your discussion group (tone, boundaries, disclaimers).\n' +
+    '▫️ <i>Example:</i> <code>Answer politely in simple language, never give financial advice, and invite readers to check the source link.</code>\n\n' +
+    'Send your custom instructions (max 1000 chars), send <code>clear</code>, or tap <b>Reset to Default</b>:',
   qa_prompt_saved: '✅ Q&A instructions updated.',
   qa_test_prompt:
     '🧪 <b>Dry-Run Q&amp;A Test</b> — {title}\n\nSend a sample reader question about your latest post. The AI answer will be previewed here without posting to your discussion group:',
@@ -864,7 +899,7 @@ export const en = {
   panel_created_free_toast: '✅ Your panel is ready! Free plan activated.',
   panel_created_no_free_note:
     '✅ Your panel is ready. Send /subscribe to activate a subscription plan.',
-  home_commands_hint: 'Quick commands: /subscribe · /profile · /lang · /support · /help',
+  home_commands_hint: 'Need a walkthrough? Tap Help or send /help anytime.',
 
   // Contextual Plan Restriction Prompt (only shown when limit is reached)
   plan_limit_reached_title: '⭐ <b>Plan Limit Reached</b>',
@@ -875,7 +910,7 @@ export const en = {
   plan_limit_sources: 'Your current plan allows up to {limit} source(s) per channel.',
   plan_limit_ai: 'You have reached your daily AI request limit ({used}/{limit}).',
   plan_limit_posts: 'You have reached your daily publication limit ({used}/{limit}).',
-  plan_limit_private_ai: 'Connecting your own AI provider is not included in your current plan.',
+  plan_limit_private_ai: 'Connecting your own AI provider is free for all users.',
   plan_limit_qa: 'Discussion group AI Q&amp;A is not included in your current plan.',
   plan_limit_no_active: 'You do not currently have an active plan.',
 
@@ -895,10 +930,10 @@ export const en = {
   btn_ch_ownership_hub: '🔑 Transfer & Recovery',
   ch_ownership_title: '🔑 <b>Channel Transfer &amp; Recovery</b>',
   ch_ownership_body:
-    'Use a one-time transfer token to claim ownership of a channel, or recover a channel you created in Telegram.',
+    'Generate a one-time transfer token for one of your channels, redeem a token you received, or recover a channel you created in Telegram.',
   ch_settings_hub_title: '⚙️ <b>Settings — {title}</b>',
   ch_settings_hub_body: 'Choose a section below to configure your channel:',
-  btn_ch_continue_reading: '📖 Continue Reading Button: {state}',
+  btn_ch_continue_reading: '📖 Inline “More…” Link: {state}',
   ch_archive_confirm_title: '⚠️ <b>Archive Channel?</b>',
   ch_archive_confirm_body:
     'Are you sure you want to archive <b>{title}</b>? Automated publishing for this channel will stop.',
@@ -953,9 +988,10 @@ export const en = {
   ai_conn_fail_generic: '❌ <b>AI Request Failed</b>\n{error}',
   ai_protocol_switched: '✅ API protocol updated to {adapter}.',
   ai_ch_simple_intro:
-    'Connect your own AI provider (OpenAI-compatible, Anthropic, or Gemini) for this channel, or use the platform default.',
-  ai_ch_using_custom: 'Active mode: <b>Custom Channel AI</b>',
-  ai_ch_using_platform: 'Active mode: <b>Platform Default AI</b>',
+    'Connecting your own AI provider (OpenAI, OpenRouter, Gemini, Anthropic, or custom) is <b>free for everyone</b>!\n' +
+    '<i>Automatic priority: Your primary provider → Your backup providers → Platform AI last.</i>',
+  ai_ch_using_custom: 'Routing: <b>Your Primary AI → Your Fallbacks → Platform AI</b>',
+  ai_ch_using_platform: 'Routing: <b>Platform Default AI</b>',
   btn_ai_use_custom: '🔀 Mode: Custom AI First',
   btn_ai_use_platform: '🔀 Mode: Platform AI Only',
 
@@ -1027,6 +1063,134 @@ export const en = {
   pf_label_posts: 'Max Daily Publications',
   pf_label_ai: 'Max Daily AI Requests',
   pf_label_price: 'Price (Telegram Stars)',
+
+  // Live Channel Diagnostic Progress Bar & Quick Report
+  diag_progress_title: '🧪 <b>Running Full Channel Test — {title}</b>',
+  diag_quick_ok_published:
+    '✅ <b>Test completed &amp; published!</b> Content was generated, formatted, and posted to your channel.',
+  diag_quick_fail_hdr: '❌ <b>Test stopped with an issue:</b>',
+  diag_quick_snippet_hdr: '📝 <b>Generated Content Opening:</b>',
+  diag_toast_published: '✅ Test post published to channel!',
+  diag_toast_ok: '✅ Full channel test passed!',
+  diag_toast_fail: '⚠️ Full channel test failed — see report below.',
+
+  // Free-Form Output Language, Localized Writing Styles, Hashtags & Default Guides
+  lang_preset_fa: '🇮🇷 Persian (Standard)',
+  lang_preset_fa_col: '🇮🇷 Persian (Conversational)',
+  lang_preset_en: '🇬🇧 English',
+  lang_preset_ar: '🇸🇦 Arabic',
+  lang_preset_it: '🇮🇹 Italian',
+  lang_preset_ru: '🇷🇺 Russian',
+  style_news: '📰 News & Journalistic',
+  style_concise: '⚡ Concise & Punchy',
+  style_detailed: '🔎 Detailed & Analytical',
+  style_casual: '💬 Friendly & Conversational',
+  style_formal: '🏛️ Formal & Professional',
+  btn_ch_transfer_for: '🔁 Transfer: {title}',
+  ch_lang_prompt:
+    '🌐 <b>Output Publishing Language</b>\n' +
+    'Current: <b>{current}</b> (Default: <b>Persian</b>)\n\n' +
+    '<blockquote><b>What this controls:</b> Every post, headline, summary, and deep article will be written in this exact language or dialect — regardless of the source website’s language.</blockquote>\n\n' +
+    'Pick a quick language below <b>or type any language/dialect yourself</b> (for example: <code>Conversational Persian</code>, <code>Italian</code>, <code>Russian</code>, <code>Turkish</code>):',
+  ch_style_prompt:
+    '✍️ <b>Writing Style &amp; Tone</b>\n' +
+    'Current: <b>{current}</b> (Default: <b>News &amp; Journalistic</b>)\n\n' +
+    '<blockquote><b>What this controls:</b> Shapes how headlines, hooks, bullet highlights, and deep articles sound to your readers.</blockquote>\n\n' +
+    'Choose a preset below <b>or send your own custom style</b> (for example: <code>Friendly storytelling with sharp takeaways</code> or <code>Executive tech briefing</code>):',
+  btn_reset_default: '↩️ Reset to Default',
+  ch_default_auto_label: 'Auto (all topics accepted)',
+  ch_default_none_label: 'None (default)',
+  ch_default_builtin_label: 'Smart Editorial Default',
+  ch_prompt_default_sample:
+    'Default: Write a clear, engaging Telegram post with a strong bold headline, concise structured highlights, zero fluff, and a rich categorized deep article for readers who tap “More…”.',
+  btn_ch_hashtags: '#️⃣ Hashtags: {state}',
+  admin_owner_label: 'Owner',
+
+  // Q&A Default Guide & Toasts
+  qa_prompt_default_sample:
+    'Default: Reply politely based on the channel post context in clear formatted Telegram HTML, stay accurate, and admit honestly if a detail is not in the source.',
+  toast_qa_group_ok: '✅ Linked discussion group access verified!',
+  toast_qa_group_err: '⚠️ Discussion group access check failed.',
+  toast_qa_cooldown: '⏱️ Cooldown set to {sec}s.',
+  toast_qa_max_words: '📏 Max reply length set to {words} words.',
+
+  // Manual Payment & Admin Step-by-Step Plan Creation Wizard
+  btn_manual_payment: '💳 Manual Payment',
+  manual_pay_title: '💳 <b>Manual Payment — {planName}</b>',
+  manual_pay_amount_line: '<b>Payable Amount:</b> <code>{amount} ⭐</code>',
+  manual_pay_footer_hint:
+    'After completing your transfer, tap <b>Send Receipt</b> below and upload your screenshot/photo or send your payment reference.',
+  btn_send_receipt: '📤 Send Receipt',
+  btn_admin_manual_text_fa: '✏️ Payment Text (FA)',
+  btn_admin_manual_text_en: '✏️ Payment Text (EN)',
+  order_filter_paid: 'Paid',
+  order_filter_refunded: 'Refunded',
+  receipt_filter_pending: 'Pending',
+  receipt_filter_approved: 'Approved',
+  receipt_filter_rejected: 'Rejected',
+  btn_receipt_view_media: '🖼️ View Receipt Media',
+  admin_manual_text_empty:
+    '(Empty — only the plan name, amount, and Send Receipt button are shown)',
+  admin_manual_text_prompt:
+    '✏️ <b>Manual Payment Text ({lang})</b>\n\n' +
+    '<b>Current text:</b>\n<blockquote>{current}</blockquote>\n\n' +
+    'Send your custom payment text (card number, wallet address, bank details, or any notes).\n' +
+    '• You may use <code>{amount}</code> (plan price) and <code>{plan}</code> (plan name).\n' +
+    '• Or tap <b>Clear Text</b> below to leave it empty.',
+  btn_admin_manual_text_clear: '🗑️ Clear Text (Leave Empty)',
+  admin_plan_created_toast: '✅ New plan created successfully!',
+  plan_wiz_step_name_fa:
+    '📦 <b>Create New Plan — Step 1/9</b>\n\nSend the <b>Persian display name</b> for this plan (e.g. <code>حرفه‌ای</code> or <code>پلاس</code>):',
+  plan_wiz_step_name_en:
+    '📦 <b>Create New Plan — Step 2/9</b>\nPersian Name: <b>{nameFa}</b>\n\nNow send the <b>English display name</b> (e.g. <code>Pro</code> or <code>Plus</code>):',
+  plan_wiz_step_price:
+    '📦 <b>Create New Plan — Step 3/9</b>\n\nChoose or type the <b>price in Telegram Stars</b> (send <code>0</code> for a free plan):',
+  plan_wiz_step_duration:
+    '📦 <b>Create New Plan — Step 4/9</b>\n\nChoose or type the <b>plan duration in days</b> (send <code>0</code> for unlimited):',
+  plan_wiz_step_channels:
+    '📦 <b>Create New Plan — Step 5/9</b>\n\nChoose or type the <b>maximum number of channels</b> allowed:',
+  plan_wiz_step_sources:
+    '📦 <b>Create New Plan — Step 6/9</b>\n\nChoose or type the <b>maximum content sources per channel</b>:',
+  plan_wiz_step_posts:
+    '📦 <b>Create New Plan — Step 7/9</b>\n\nChoose or type the <b>daily published posts quota</b>:',
+  plan_wiz_step_ai:
+    '📦 <b>Create New Plan — Step 8/9</b>\n\nChoose or type the <b>daily AI requests quota</b>:',
+  plan_wiz_step_qa:
+    '📦 <b>Create New Plan — Step 9/9</b>\n\nEnable <b>Discussion Group AI Q&amp;A</b> on this plan?\n<i>(Note: Custom BYOK AI providers are always free on every plan.)</i>',
+
+  // Telegram Callback Popups (Top Toasts & Alerts)
+  toast_ai_priority_auto: 'ℹ️ Your own AI providers are always tried first, then platform AI last.',
+  toast_ai_conn_ok: '✅ Connected ({ms}ms)!',
+  toast_ai_conn_fail: '❌ Connection failed — check details.',
+  toast_enabled: '🟢 Enabled.',
+  toast_paused: '⏸️ Paused.',
+  toast_priority_changed: '⬆️ Priority set to {priority}.',
+  toast_filter_cleared: '✖ Filters cleared.',
+  toast_refreshed: '🔄 Refreshed.',
+  toast_role_changed: '🎭 Model role set to {role}.',
+  toast_deleted: '🗑️ Deleted.',
+  toast_saved: '✅ Saved.',
+  toast_src_tested: '🧪 Source test finished: {count} item(s) found.',
+  toast_reset_ok: '↩️ Restored default setting.',
+  toast_transfer_issued: '🔁 One-time transfer token issued.',
+  toast_ch_resumed: '▶️ Channel resumed.',
+  toast_ch_paused: '⏸️ Channel paused.',
+  toast_mode_changed: '🔄 Publishing mode: {mode}',
+  toast_lang_changed: '🌐 Output language: {lang}',
+  toast_more_link_on: '📖 Inline “More…” link enabled.',
+  toast_more_link_off: '📖 Inline “More…” link disabled.',
+  toast_style_changed: '✍️ Writing style: {style}',
+  toast_hashtags_on: '#️⃣ Hashtags enabled.',
+  toast_hashtags_off: '#️⃣ Hashtags disabled.',
+  toast_adfilter_on: '🚫 Ad filter enabled.',
+  toast_adfilter_off: '🚫 Ad filter disabled.',
+  toast_promo_cleared: '✖️ Promo code removed.',
+  toast_manual_pay_on: '💳 Manual payment enabled.',
+  toast_manual_pay_off: '💳 Manual payment disabled.',
+  toast_manual_text_cleared: '🗑️ Manual payment text cleared.',
+  toast_wizard_expired: '⚠️ Plan wizard expired. Tap Create Plan to start again.',
+  toast_receipt_media_sent: '🖼️ Receipt file sent below.',
+  toast_no_media: 'ℹ️ No image or file attached to this receipt.',
 } as const;
 
 export type MessageKey = keyof typeof en;

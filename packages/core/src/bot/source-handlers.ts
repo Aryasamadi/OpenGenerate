@@ -106,12 +106,21 @@ export class SourceBotHandlers {
 
       case 't': {
         const sourceId = parsePosInt(parts[2], 0);
+        await this.deps.api
+          .call('sendChatAction', { chat_id: user.id, action: 'typing' })
+          .catch(() => undefined);
         const res = await this.deps.sources.testSource(user.id, sourceId);
-        return { view: renderSourceTestResult(res, tr) };
+        return {
+          view: renderSourceTestResult(res, tr),
+          toast: tr('toast_src_tested', { count: res.foundCount }),
+        };
       }
 
       case 'p': {
         const sourceId = parsePosInt(parts[2], 0);
+        await this.deps.api
+          .call('sendChatAction', { chat_id: user.id, action: 'typing' })
+          .catch(() => undefined);
         const res = await this.deps.sources.pollSourceManual(user.id, sourceId);
         const { source, channel } = await this.deps.sources.getSourceForActor(user.id, sourceId);
         const toast =
@@ -133,7 +142,10 @@ export class SourceBotHandlers {
         const updated = await this.deps.sources.updateSource(user.id, sourceId, {
           isActive: !source.isActive,
         });
-        return { view: renderSourceDetail(updated, channel, tr) };
+        return {
+          view: renderSourceDetail(updated, channel, tr),
+          toast: updated.isActive ? tr('toast_enabled') : tr('toast_paused'),
+        };
       }
 
       case 'iv': {
@@ -146,7 +158,10 @@ export class SourceBotHandlers {
         const updated = await this.deps.sources.updateSource(user.id, sourceId, {
           pollIntervalSec: nextInterval,
         });
-        return { view: renderSourceDetail(updated, channel, tr) };
+        return {
+          view: renderSourceDetail(updated, channel, tr),
+          toast: tr('toast_saved'),
+        };
       }
 
       case 'fa': {
@@ -155,7 +170,10 @@ export class SourceBotHandlers {
         const updated = await this.deps.sources.updateSource(user.id, sourceId, {
           config: { fetchFullArticle: !source.config.fetchFullArticle },
         });
-        return { view: renderSourceDetail(updated, channel, tr) };
+        return {
+          view: renderSourceDetail(updated, channel, tr),
+          toast: updated.config.fetchFullArticle ? tr('toast_enabled') : tr('toast_paused'),
+        };
       }
 
       case 'c': {

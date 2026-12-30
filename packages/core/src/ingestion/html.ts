@@ -101,10 +101,33 @@ export function extractMediaFromHtml(html: string, baseUrl: string, limit = 10):
     out.push(alt ? { type, url: resolved, alt } : { type, url: resolved });
   };
 
+  const pickFromSrcset = (raw: string | undefined): string | undefined => {
+    if (!raw) return undefined;
+    const candidates = raw
+      .split(',')
+      .map((part) => part.trim().split(/\s+/)[0])
+      .filter((u): u is string => Boolean(u && !u.startsWith('data:')));
+    return candidates[candidates.length - 1] ?? candidates[0];
+  };
+
   for (const m of html.matchAll(/<img\b([^>]*)>/gi)) {
     const attrs = parseAttributes(m[1] ?? '');
-    const src = attrs['data-src'] || attrs['data-original'] || attrs['data-lazy-src'] || attrs.src;
+    const src =
+      attrs['data-src'] ||
+      attrs['data-original'] ||
+      attrs['data-lazy-src'] ||
+      pickFromSrcset(attrs['data-srcset']) ||
+      pickFromSrcset(attrs.srcset) ||
+      attrs.src;
     push('image', src, attrs.alt || undefined);
+  }
+
+  for (const m of html.matchAll(/<picture\b[^>]*>([\s\S]*?)<\/picture>/gi)) {
+    for (const sm of (m[1] ?? '').matchAll(/<source\b([^>]*)>/gi)) {
+      const sAttrs = parseAttributes(sm[1] ?? '');
+      const src = pickFromSrcset(sAttrs['data-srcset'] || sAttrs.srcset);
+      if (src) push('image', src);
+    }
   }
 
   for (const m of html.matchAll(/<video\b([^>]*)>([\s\S]*?)<\/video>/gi)) {
@@ -372,9 +395,20 @@ function extractPageMetadata(html: string, baseUrl: string): PageMetadata {
     if (!key || !content) continue;
     if (key === 'article:tag') {
       tags.push(content);
-    } else if (key === 'og:image' || key === 'og:image:secure_url' || key === 'twitter:image') {
+    } else if (
+      key === 'og:image' ||
+      key === 'og:image:url' ||
+      key === 'og:image:secure_url' ||
+      key === 'twitter:image' ||
+      key === 'twitter:image:src'
+    ) {
       addMedia('image', content);
-    } else if (key === 'og:video' || key === 'og:video:secure_url') {
+    } else if (
+      key === 'og:video' ||
+      key === 'og:video:url' ||
+      key === 'og:video:secure_url' ||
+      key === 'twitter:player:stream'
+    ) {
       addMedia('video', content);
     } else if (!metas.has(key)) {
       metas.set(key, content);
@@ -396,6 +430,28 @@ function extractPageMetadata(html: string, baseUrl: string): PageMetadata {
   let ldAuthor: string | null = null;
   let ldDate: number | null = null;
   let ldBody: string | null = null;
+  const collectJsonLdImage = (val: unknown) => {
+    if (typeof val === 'string') {
+      addMedia('image', val);
+    } else if (Array.isArray(val)) {
+      for (const entry of val) collectJsonLdImage(entry);
+    } else if (val && typeof val === 'object') {
+      const obj = val as Record<string, unknown>;
+      if (typeof obj.url === 'string') addMedia('image', obj.url);
+      else if (typeof obj.contentUrl === 'string') addMedia('image', obj.contentUrl);
+    }
+  };
+  const collectJsonLdVideo = (val: unknown) => {
+    if (typeof val === 'string') {
+      addMedia('video', val);
+    } else if (Array.isArray(val)) {
+      for (const entry of val) collectJsonLdVideo(entry);
+    } else if (val && typeof val === 'object') {
+      const obj = val as Record<string, unknown>;
+      if (typeof obj.contentUrl === 'string') addMedia('video', obj.contentUrl);
+      else if (typeof obj.url === 'string') addMedia('video', obj.url);
+    }
+  };
   for (const m of html.matchAll(
     /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
   )) {
@@ -404,6 +460,9 @@ function extractPageMetadata(html: string, baseUrl: string): PageMetadata {
       const nodes = flattenJsonLd(parsed);
       for (const node of nodes) {
         const typeStr = String(node['@type'] ?? '').toLowerCase();
+        if (typeStr.includes('video')) {
+          collectJsonLdVideo(node);
+        }
         if (
           !typeStr.includes('article') &&
           !typeStr.includes('posting') &&
@@ -429,15 +488,9 @@ function extractPageMetadata(html: string, baseUrl: string): PageMetadata {
             ldAuthor = (node.author as { name: string }).name;
           }
         }
-        if (typeof node.image === 'string') addMedia('image', node.image);
-        else if (
-          node.image &&
-          typeof node.image === 'object' &&
-          'url' in node.image &&
-          typeof (node.image as { url: unknown }).url === 'string'
-        ) {
-          addMedia('image', (node.image as { url: string }).url);
-        }
+        if (node.image) collectJsonLdImage(node.image);
+        if (node.thumbnailUrl) collectJsonLdImage(node.thumbnailUrl);
+        if (node.video) collectJsonLdVideo(node.video);
       }
     } catch {
       // Ignore malformed JSON-LD blocks

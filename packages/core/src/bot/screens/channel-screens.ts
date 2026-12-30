@@ -1,7 +1,8 @@
 import type { InlineKeyboardButton } from '@grammyjs/types';
 import type { Translator } from '../../i18n/index.js';
-import type { Channel, ChannelStatus } from '../../storage/phase3-repositories.js';
+import type { Channel, ChannelStatus, WritingStyle } from '../../storage/phase3-repositories.js';
 import type { PageResult } from '../../storage/repositories.js';
+import { escapeHtml } from '../../telegram/html.js';
 import { inlineButton, paginationRow, type ScreenView } from '../panel.js';
 
 export function channelStatusIcon(status: ChannelStatus): string {
@@ -27,6 +28,33 @@ export function channelStatusLabel(status: ChannelStatus, tr: Translator): strin
       return tr('ch_status_error');
     case 'archived':
       return tr('ch_status_archived');
+  }
+}
+
+export function formatChannelLanguageLabel(lang: string, tr: Translator): string {
+  const lower = lang.trim().toLowerCase();
+  if (lower === 'fa') return tr('lang_preset_fa');
+  if (lower === 'en') return tr('lang_preset_en');
+  return lang.trim() || tr('lang_preset_fa');
+}
+
+export function formatWritingStyleLabel(
+  style: WritingStyle,
+  customStyle: string | null | undefined,
+  tr: Translator,
+): string {
+  if (customStyle?.trim()) return customStyle.trim();
+  switch (style) {
+    case 'concise':
+      return tr('style_concise');
+    case 'detailed':
+      return tr('style_detailed');
+    case 'casual':
+      return tr('style_casual');
+    case 'formal':
+      return tr('style_formal');
+    default:
+      return tr('style_news');
   }
 }
 
@@ -57,7 +85,6 @@ export function renderChannelsList(
     tr('btn_next'),
   );
   if (nav.length > 0) rows.push(nav);
-  rows.push([inlineButton(tr('btn_ch_ownership_hub'), 'ch:own')]);
   rows.push([inlineButton(tr('btn_back_home'), 'home')]);
 
   const summary = tr('channels_summary', {
@@ -71,13 +98,22 @@ export function renderChannelsList(
   return { text: `${tr('channels_title')}\n${summary}${empty}`, keyboard: rows };
 }
 
-export function renderChannelOwnershipMenu(tr: Translator): ScreenView {
+export function renderChannelOwnershipMenu(
+  tr: Translator,
+  ownedChannels: readonly Channel[] = [],
+): ScreenView {
+  const rows: InlineKeyboardButton[][] = [
+    [inlineButton(tr('btn_ch_claim'), 'ch:clm'), inlineButton(tr('btn_ch_recover'), 'ch:rec')],
+  ];
+  for (const ch of ownedChannels.slice(0, 6)) {
+    rows.push([
+      inlineButton(tr('btn_ch_transfer_for', { title: ch.title.slice(0, 22) }), `ch:trn:${ch.id}`),
+    ]);
+  }
+  rows.push([inlineButton(tr('btn_back'), 'ch:l:1')]);
   return {
     text: `${tr('ch_ownership_title')}\n\n${tr('ch_ownership_body')}`,
-    keyboard: [
-      [inlineButton(tr('btn_ch_claim'), 'ch:clm'), inlineButton(tr('btn_ch_recover'), 'ch:rec')],
-      [inlineButton(tr('btn_back'), 'ch:l:1')],
-    ],
+    keyboard: rows,
   };
 }
 
@@ -97,7 +133,7 @@ export function renderChannelDetail(ch: Channel, tr: Translator, banner?: string
       canDelete: ch.botCanDelete ? '✅' : '❌',
       linked: ch.linkedChatId ? `✅ (${ch.linkedChatId})` : '❌',
       publishMode,
-      lang: ch.language.toUpperCase(),
+      lang: formatChannelLanguageLabel(ch.language, tr),
       tz: ch.timezone,
       quiet: formatQuietHours(ch, tr),
     },
@@ -113,16 +149,17 @@ export function renderChannelDetail(ch: Channel, tr: Translator, banner?: string
       ? inlineButton(tr('btn_ch_pause'), `ch:tog:${ch.id}`)
       : inlineButton(tr('btn_ch_resume'), `ch:tog:${ch.id}`);
 
+  // Channel Settings placed at top-left (Row 0, Index 0); strictly binary 2-per-row layout
   const rows: InlineKeyboardButton[][] = [
     [
-      inlineButton(tr('btn_ch_posts'), `pip:l:${ch.id}:p:1`),
+      inlineButton(tr('btn_ch_settings_hub'), `ch:cfg:${ch.id}`),
       inlineButton(tr('btn_ch_full_test'), `pip:e2e:${ch.id}`),
     ],
     [
+      inlineButton(tr('btn_ch_posts'), `pip:l:${ch.id}:p:1`),
       inlineButton(tr('btn_ch_sources'), `src:l:${ch.id}:1`),
-      inlineButton(tr('btn_ch_ai'), `ai:cl:${ch.id}:1`),
     ],
-    [toggleBtn, inlineButton(tr('btn_ch_settings_hub'), `ch:cfg:${ch.id}`)],
+    [inlineButton(tr('btn_ch_ai'), `ai:cl:${ch.id}:1`), toggleBtn],
     [inlineButton(tr('btn_back'), 'ch:l:1')],
   ];
 
@@ -165,9 +202,10 @@ export function renderChannelArchiveConfirm(ch: Channel, tr: Translator): Screen
 export function renderChannelPublishing(ch: Channel, tr: Translator): ScreenView {
   const modeLabel = ch.publishMode === 'auto' ? tr('publish_mode_auto') : tr('publish_mode_manual');
   const crState = ch.contentConfig.continueReadingEnabled ? tr('yes_badge') : tr('no_badge');
+  const langLabel = formatChannelLanguageLabel(ch.language, tr);
   const text = `${tr('ch_pub_title', { title: ch.title })}\n\n${tr('ch_pub_body', {
     publishMode: modeLabel,
-    lang: ch.language.toUpperCase(),
+    lang: langLabel,
     tz: ch.timezone,
     quiet: formatQuietHours(ch, tr),
   })}`;
@@ -176,10 +214,7 @@ export function renderChannelPublishing(ch: Channel, tr: Translator): ScreenView
     keyboard: [
       [
         inlineButton(tr('btn_ch_toggle_mode', { mode: modeLabel }), `ch:pm:${ch.id}`),
-        inlineButton(
-          tr('btn_ch_toggle_lang', { lang: ch.language.toUpperCase() }),
-          `ch:lg:${ch.id}`,
-        ),
+        inlineButton(tr('btn_ch_toggle_lang', { lang: langLabel.slice(0, 18) }), `ch:lg:${ch.id}`),
       ],
       [
         inlineButton(tr('btn_ch_set_tz'), `ch:tz:${ch.id}`),
@@ -191,31 +226,80 @@ export function renderChannelPublishing(ch: Channel, tr: Translator): ScreenView
   };
 }
 
+export function renderChannelLanguagePicker(ch: Channel, tr: Translator): ScreenView {
+  const current = formatChannelLanguageLabel(ch.language, tr);
+  return {
+    text: tr('ch_lang_prompt', { current }),
+    keyboard: [
+      [
+        inlineButton(tr('lang_preset_fa'), `ch:lgs:${ch.id}:fa`),
+        inlineButton(tr('lang_preset_fa_col'), `ch:lgs:${ch.id}:fa_col`),
+      ],
+      [
+        inlineButton(tr('lang_preset_en'), `ch:lgs:${ch.id}:en`),
+        inlineButton(tr('lang_preset_ar'), `ch:lgs:${ch.id}:ar`),
+      ],
+      [
+        inlineButton(tr('lang_preset_it'), `ch:lgs:${ch.id}:it`),
+        inlineButton(tr('lang_preset_ru'), `ch:lgs:${ch.id}:ru`),
+      ],
+      [
+        inlineButton(tr('btn_reset_default'), `ch:rst:${ch.id}:lg`),
+        inlineButton(tr('btn_cancel'), `ch:pub:${ch.id}`),
+      ],
+    ],
+  };
+}
+
+export function renderChannelStylePicker(ch: Channel, tr: Translator): ScreenView {
+  const cfg = ch.contentConfig;
+  const current = formatWritingStyleLabel(cfg.style, cfg.customStyle, tr);
+  return {
+    text: tr('ch_style_prompt', { current }),
+    keyboard: [
+      [
+        inlineButton(tr('style_news'), `ch:sts:${ch.id}:news`),
+        inlineButton(tr('style_concise'), `ch:sts:${ch.id}:concise`),
+      ],
+      [
+        inlineButton(tr('style_detailed'), `ch:sts:${ch.id}:detailed`),
+        inlineButton(tr('style_casual'), `ch:sts:${ch.id}:casual`),
+      ],
+      [
+        inlineButton(tr('style_formal'), `ch:sts:${ch.id}:formal`),
+        inlineButton(tr('btn_reset_default'), `ch:rst:${ch.id}:st`),
+      ],
+      [inlineButton(tr('btn_cancel'), `ch:cnt:${ch.id}`)],
+    ],
+  };
+}
+
 export function renderChannelContent(ch: Channel, tr: Translator): ScreenView {
   const cfg = ch.contentConfig;
+  const styleLabel = formatWritingStyleLabel(cfg.style, cfg.customStyle, tr);
+  const hashtagsState = cfg.hashtagsEnabled ? tr('yes_badge') : tr('no_badge');
+  const adFilterState = cfg.adFilterEnabled ? tr('yes_badge') : tr('no_badge');
   const text = `${tr('ch_cnt_title', { title: ch.title })}\n\n${tr('ch_cnt_body', {
-    topics: cfg.topics.length > 0 ? cfg.topics.join(', ') : '—',
-    style: cfg.style,
+    topics: cfg.topics.length > 0 ? cfg.topics.join('، ') : tr('ch_default_auto_label'),
+    style: styleLabel,
     maxWords: cfg.maxWords,
-    maxHashtags: cfg.maxHashtags,
-    adFilter: cfg.adFilterEnabled ? tr('yes_badge') : tr('no_badge'),
+    hashtags: cfg.hashtagsEnabled ? `${tr('yes_badge')} (${cfg.maxHashtags})` : tr('no_badge'),
+    adFilter: adFilterState,
     minRel: cfg.minRelevanceScore,
     qa: cfg.qaEnabled ? tr('yes_badge') : tr('no_badge'),
-    sig: cfg.signature ? '✅' : '—',
-    prompt: cfg.aiPrompt ? '✅' : '—',
+    sig: cfg.signature ? '✅' : tr('ch_default_none_label'),
+    prompt: cfg.aiPrompt ? '✅' : tr('ch_default_builtin_label'),
   })}`;
   return {
     text,
     keyboard: [
       [
         inlineButton(tr('btn_ch_topics'), `ch:tp:${ch.id}`),
-        inlineButton(tr('btn_ch_style', { style: cfg.style }), `ch:st:${ch.id}`),
+        inlineButton(tr('btn_ch_style', { style: styleLabel.slice(0, 18) }), `ch:st:${ch.id}`),
       ],
       [
-        inlineButton(
-          tr('btn_ch_adfilter', { state: cfg.adFilterEnabled ? tr('yes_badge') : tr('no_badge') }),
-          `ch:af:${ch.id}`,
-        ),
+        inlineButton(tr('btn_ch_hashtags', { state: hashtagsState }), `ch:ht:${ch.id}`),
+        inlineButton(tr('btn_ch_adfilter', { state: adFilterState }), `ch:af:${ch.id}`),
       ],
       [
         inlineButton(tr('btn_ch_signature'), `ch:sg:${ch.id}`),
@@ -294,12 +378,15 @@ export function renderAdminChannelsList(
   tr: Translator,
 ): ScreenView {
   const fCode = encodeChannelFilter(filter);
+  const flt = (f: 'all' | ChannelStatus, label: string, code: string) =>
+    inlineButton(filter === f ? `• ${label} •` : label, `adm:chl:${code}:1`);
+
+  // Strictly binary (max 2 buttons per row)
   const rows: InlineKeyboardButton[][] = [
+    [flt('all', tr('btn_filter_all'), 'x'), flt('active', tr('ch_status_active'), 'a')],
     [
-      inlineButton(filter === 'all' ? '• All •' : 'All', 'adm:chl:x:1'),
-      inlineButton(filter === 'active' ? '• Active •' : 'Active', 'adm:chl:a:1'),
-      inlineButton(filter === 'permissions_error' ? '• Error •' : 'Error', 'adm:chl:e:1'),
-      inlineButton(filter === 'paused' ? '• Paused •' : 'Paused', 'adm:chl:p:1'),
+      flt('permissions_error', tr('ch_status_error'), 'e'),
+      flt('paused', tr('ch_status_paused'), 'p'),
     ],
   ];
   for (const ch of page.items) {
@@ -325,7 +412,7 @@ export function renderAdminChannelsList(
 
 export function renderAdminChannelDetail(ch: Channel, tr: Translator): ScreenView {
   const base = renderChannelDetail(ch, tr);
-  const ownerLine = `\n• Owner: <code>${ch.ownerUserId}</code>`;
+  const ownerLine = `\n• ${tr('admin_owner_label')}: <code>${escapeHtml(String(ch.ownerUserId))}</code>`;
   return {
     text: `${base.text}${ownerLine}`,
     keyboard: [

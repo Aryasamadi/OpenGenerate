@@ -371,14 +371,10 @@ describe('UX Redesign & Critical Product Correction — Full Acceptance Suite', 
     const channelPostCall = calls
       .filter((c) => c.method === 'sendMessage' && c.params?.chat_id === pubCh.telegramChatId)
       .at(-1);
-    const channelKb = (
-      channelPostCall?.params?.reply_markup as {
-        inline_keyboard: Array<Array<{ text: string; url?: string }>>;
-      }
-    )?.inline_keyboard;
-    expect(channelKb?.[0]?.[0]?.url).toBe(
-      `https://t.me/opengenerate_bot?start=art_${pubRes.articleToken}`,
+    expect(String(channelPostCall?.params?.text)).toContain(
+      `href="https://t.me/opengenerate_bot?start=art_${pubRes.articleToken}"`,
     );
+    expect(channelPostCall?.params?.reply_markup).toBeUndefined();
 
     // Verify 1:1 upsert prevents duplicate article records
     const firstLink = await app.articles.getByPostId(processed.post!.id);
@@ -637,7 +633,7 @@ describe('UX Redesign & Critical Product Correction — Full Acceptance Suite', 
     expect(ent50.hasActivePlan).toBe(true);
     expect(ent50.subscription?.expiresAt).toBe(clock.now() + 7 * 86_400);
 
-    // Main menu (`home`) has ONLY ONE primary button ("کانال‌های من") — no clutter!
+    // Main menu (`home`) has ONLY My Channels + Help (clean, warm, /help-only hint)
     await app.handleUpdate(cbUpdate(50, 502, 'home', 'Ali', 'fa'));
     const homeEdit = calls
       .filter((c) => c.method === 'editMessageText' && c.params?.chat_id === 50)
@@ -647,9 +643,12 @@ describe('UX Redesign & Critical Product Correction — Full Acceptance Suite', 
         inline_keyboard: Array<Array<{ text: string; callback_data?: string }>>;
       }
     )?.inline_keyboard.flat();
-    expect(homeButtons).toHaveLength(1);
+    expect(homeButtons).toHaveLength(2);
     expect(homeButtons[0]?.callback_data).toBe('channels');
     expect(homeButtons[0]?.text).toContain('کانال‌های من');
+    expect(homeButtons[1]?.callback_data).toBe('help');
+    expect(String(homeEdit?.params?.text)).toContain('/help');
+    expect(String(homeEdit?.params?.text)).not.toContain('/subscribe');
 
     // Slash commands /subscribe, /profile, /lang work cleanly with accurate labels ("زبان" NOT "زبان و تنظیمات")
     await app.handleUpdate(msgUpdate(50, '/lang', 'Ali', 'fa'));
@@ -935,18 +934,31 @@ describe('UX Redesign & Critical Product Correction — Full Acceptance Suite', 
     );
     expect(dSrcFail.stages.find((s) => s.key === 'ai_generation')?.status).toBe('ok');
 
-    // Diagnostic Case 8: All healthy + UI live test post send, tech details toggle, and 1-tap delete!
+    // Diagnostic Case 8: All healthy -> live progress bar in NEW status message, publishes test post, shows quick report + direct link + tech toggle + 1-tap delete!
     sourceFail = false;
+    const callsBeforeDiag = calls.length;
     await app.handleUpdate(cbUpdate(40, 505, `pip:e2e:${channel.id}`, 'Creator', 'en'));
-    const diagOkEdit = calls.filter((c) => c.method === 'editMessageText').at(-1);
-    expect(String(diagOkEdit?.params?.text)).toContain('Everything is ready!');
+    const diagCalls = calls.slice(callsBeforeDiag);
+    expect(
+      diagCalls.some((c) => c.method === 'sendChatAction' && c.params?.action === 'typing'),
+    ).toBe(true);
+    // Sent a NEW status message below (preserving the channel panel message 505 intact!)
+    const statusSend = diagCalls.find(
+      (c) => c.method === 'sendMessage' && Number(c.params?.chat_id) === 40,
+    );
+    expect(statusSend).toBeDefined();
+    expect(String(statusSend?.params?.text)).toContain('Running Full Channel Test');
+    const diagOkEdit = diagCalls.filter((c) => c.method === 'editMessageText').at(-1);
+    expect(String(diagOkEdit?.params?.text)).toContain('Test completed &amp; published!');
     expect(String(diagOkEdit?.params?.text)).toContain('Diagnostic Headline');
+    expect(String(diagOkEdit?.params?.text)).toContain('100%');
     const diagKb = (
       diagOkEdit?.params?.reply_markup as {
-        inline_keyboard: Array<Array<{ callback_data?: string }>>;
+        inline_keyboard: Array<Array<{ url?: string; callback_data?: string }>>;
       }
     )?.inline_keyboard.flat();
-    expect(diagKb.some((b) => b.callback_data === `pip:e2es:${channel.id}`)).toBe(true);
+    expect(diagKb.some((b) => b.url?.startsWith('https://t.me/diag_ch/'))).toBe(true);
+    expect(diagKb.some((b) => b.callback_data?.startsWith(`pip:e2ed:${channel.id}:`))).toBe(true);
     expect(diagKb.some((b) => b.callback_data === `pip:e2et:${channel.id}:1`)).toBe(true);
 
     // Toggle Technical Details (served from KV cache!)
@@ -954,7 +966,7 @@ describe('UX Redesign & Critical Product Correction — Full Acceptance Suite', 
     const techEdit = calls.filter((c) => c.method === 'editMessageText').at(-1);
     expect(String(techEdit?.params?.text)).toContain('Technical Details');
 
-    // Send Live Test Post -> posts to channel & renders Open Test Post + Delete Test Post buttons
+    // Re-run via pip:e2es -> posts to channel & renders Open Test Post + Delete Test Post buttons
     await app.handleUpdate(cbUpdate(40, 505, `pip:e2es:${channel.id}`, 'Creator', 'en'));
     const liveEdit = calls.filter((c) => c.method === 'editMessageText').at(-1);
     expect(String(liveEdit?.params?.text)).toContain('Test post published to channel!');

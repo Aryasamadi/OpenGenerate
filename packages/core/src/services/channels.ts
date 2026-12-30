@@ -22,7 +22,6 @@ const VALID_CHAT_INPUT = /^(?:-\d{5,20}|@[A-Za-z][A-Za-z0-9_]{3,31})$/;
 const TRANSFER_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
 const RECOVERY_TOKEN_TTL_SECONDS = 30 * 60; // 30 minutes
 const CREATOR_RECOVERY_TTL_SECONDS = 10 * 60; // 10 minutes
-const VALID_LANG_CODE = /^[a-z]{2}(?:-[A-Z]{2})?$/;
 
 export interface IssuedChannelToken {
   rawToken: string;
@@ -425,8 +424,14 @@ export class ChannelService {
     ) {
       throw new DomainError('VALIDATION', 'Publish mode must be "auto" or "manual".');
     }
-    if (patch.language !== undefined && !VALID_LANG_CODE.test(patch.language.trim())) {
-      throw new DomainError('VALIDATION', 'Language must be a valid ISO code (e.g. fa, en).');
+    if (patch.language !== undefined) {
+      const langTrim = patch.language.trim();
+      if (!langTrim || langTrim.length > 60 || /[\r\n\t<>]/.test(langTrim)) {
+        throw new DomainError(
+          'VALIDATION',
+          'Language must be 1–60 characters (e.g. فارسی عامیانه, English, ایتالیایی, روسی).',
+        );
+      }
     }
     if (patch.timezone !== undefined && !isValidTimezone(patch.timezone.trim())) {
       throw new DomainError(

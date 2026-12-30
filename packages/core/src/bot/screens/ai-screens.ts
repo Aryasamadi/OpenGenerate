@@ -138,28 +138,13 @@ export function renderPublicProvidersList(
 
 export function renderChannelProvidersList(
   channel: Channel,
-  allowPrivateAi: boolean,
+  _allowPrivateAi: boolean,
   page: PageResult<AiProvider>,
   nowSec: number,
   tr: Translator,
   defaultModelsByProvider: Record<number, string> = {},
 ): ScreenView {
-  const rows: InlineKeyboardButton[][] = [];
-  if (allowPrivateAi) {
-    rows.push([inlineButton(tr('btn_ai_add'), `ai:a:c:${channel.id}`)]);
-    if (page.total > 0) {
-      rows.push([
-        inlineButton(
-          channel.contentConfig.preferPrivateAi
-            ? tr('btn_ai_use_custom')
-            : tr('btn_ai_use_platform'),
-          `ai:pref:${channel.id}`,
-        ),
-      ]);
-    }
-  } else {
-    rows.push([inlineButton(tr('btn_view_plans'), 'bil:plans')]);
-  }
+  const rows: InlineKeyboardButton[][] = [[inlineButton(tr('btn_ai_add'), `ai:a:c:${channel.id}`)]];
 
   for (const p of page.items) {
     const icon = providerStatusIcon(p, nowSec);
@@ -179,14 +164,10 @@ export function renderChannelProvidersList(
   rows.push([inlineButton(tr('btn_back'), `ch:v:${channel.id}`)]);
 
   const title = tr('ai_ch_title', { title: channel.title });
-  const modeLine = channel.contentConfig.preferPrivateAi
-    ? tr('ai_ch_using_custom')
-    : tr('ai_ch_using_platform');
-  const intro = allowPrivateAi ? `\n\n${tr('ai_ch_simple_intro')}\n${modeLine}` : '';
-  const empty = allowPrivateAi && page.items.length === 0 ? `\n\n${tr('ai_ch_empty')}` : '';
-  const lockNotice = !allowPrivateAi ? `\n\n${tr('plan_limit_private_ai')}` : '';
+  const intro = `\n\n${tr('ai_ch_simple_intro')}\n${tr('ai_ch_using_custom')}`;
+  const empty = page.items.length === 0 ? `\n\n${tr('ai_ch_empty')}` : '';
 
-  return { text: `${title}${intro}${empty}${lockNotice}`, keyboard: rows };
+  return { text: `${title}${intro}${empty}`, keyboard: rows };
 }
 
 /** Optional manual protocol picker — only shown if user explicitly taps "Choose Protocol Manually". */
@@ -202,8 +183,10 @@ export function renderManualProtocolPicker(
     text: tr('ai_preset_prompt'),
     keyboard: [
       [inlineButton('OpenAI-compatible (Custom URL)', `${prefix}:co`)],
-      [inlineButton('Anthropic (Claude)', `${prefix}:ca`)],
-      [inlineButton('Google Gemini', `${prefix}:cg`)],
+      [
+        inlineButton('Anthropic (Claude)', `${prefix}:ca`),
+        inlineButton('Google Gemini', `${prefix}:cg`),
+      ],
       [inlineButton(tr('btn_back'), backCb)],
     ],
   };
@@ -375,15 +358,16 @@ export function renderModelExplorer(
 
   const rows: InlineKeyboardButton[][] = [];
 
-  // Search & refresh toolbar
-  const searchRow: InlineKeyboardButton[] = [inlineButton(tr('btn_ai_search'), `ai:bs:${pid}`)];
+  // Search & refresh toolbar (max 2 buttons per row)
+  rows.push([
+    inlineButton(tr('btn_ai_search'), `ai:bs:${pid}`),
+    inlineButton(tr('btn_ai_refresh_catalog'), `ai:bx:${pid}`),
+  ]);
   if (res.query || res.family) {
-    searchRow.push(inlineButton(tr('btn_ai_clear_filter'), `ai:bc:${pid}`));
+    rows.push([inlineButton(tr('btn_ai_clear_filter'), `ai:bc:${pid}`)]);
   }
-  searchRow.push(inlineButton(tr('btn_ai_refresh_catalog'), `ai:bx:${pid}`));
-  rows.push(searchRow);
 
-  // Dynamic family quick-filter chips (max 2 rows of 3–4 chips)
+  // Dynamic family quick-filter chips (strictly 2 buttons per row)
   if (res.families.length > 0) {
     const allLabel = tr('btn_filter_all');
     const chips: InlineKeyboardButton[] = [
@@ -395,8 +379,8 @@ export function renderModelExplorer(
         ),
       ),
     ];
-    for (let i = 0; i < chips.length; i += 3) {
-      rows.push(chips.slice(i, i + 3));
+    for (let i = 0; i < chips.length; i += 2) {
+      rows.push(chips.slice(i, i + 2));
     }
   }
 

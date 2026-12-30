@@ -12,7 +12,7 @@ import type { Plan } from '../storage/phase2-repositories.js';
 import type { User, UserRepository } from '../storage/repositories.js';
 import type { BotApi } from '../telegram/api.js';
 import type { DialogState, DialogStore } from './dialog.js';
-import type { ScreenView } from './panel.js';
+import { inlineButton, type ScreenView } from './panel.js';
 import { renderAdminUserDetail } from './screens/admin-screens.js';
 import {
   decodeOrderFilter,
@@ -26,6 +26,7 @@ import {
   renderAdminPromosList,
   renderAdminReceiptDetail,
   renderAdminReceiptsList,
+  renderManualPaymentScreen,
   renderPlanDetail,
   renderPlansList,
   renderReferralView,
@@ -51,6 +52,8 @@ export interface BillingHandlerDeps {
 }
 
 const PROMO_SEL_TTL = 900;
+
+type PlanWizardState = Extract<DialogState, { kind: 'admin_plan_wizard' }>;
 
 export class BillingBotHandlers {
   private botUsernameCache: string | null | undefined = undefined;
@@ -136,7 +139,10 @@ export class BillingBotHandlers {
       case 'pcl': {
         const planId = parsePosInt(parts[2], 0);
         await this.deps.kv.delete(this.promoKey(user.id, planId));
-        return { view: await this.renderPlanDetailView(user, planId, locale, tr) };
+        return {
+          view: await this.renderPlanDetailView(user, planId, locale, tr),
+          toast: tr('toast_promo_cleared'),
+        };
       }
       case 'pay': {
         const mode = parts[2]; // 's' (stars) | 'w' (wallet)
@@ -180,6 +186,33 @@ export class BillingBotHandlers {
         return {
           view: await this.renderPlanDetailView(user, planId, locale, tr),
           toast: tr('payment_invoice_sent'),
+        };
+      }
+      case 'mpay': {
+        const manualCfg = await this.deps.billing.getManualReceiptsConfig();
+        if (!manualCfg.enabled) {
+          throw new DomainError('FORBIDDEN', 'Manual payment is currently disabled.');
+        }
+        const planId = parsePosInt(parts[2], 0);
+        const plan = await this.deps.plans.getPlan(planId);
+        const promoCode = await this.deps.kv.get<string>(this.promoKey(user.id, planId));
+        let amount = plan.priceStars;
+        if (promoCode) {
+          try {
+            const ev = await this.deps.promos.evaluateForUser(
+              promoCode,
+              user.id,
+              plan.id,
+              plan.priceStars,
+            );
+            amount = ev.finalAmount;
+          } catch {
+            // ignore stale promo
+          }
+        }
+        const instructions = locale === 'fa' ? manualCfg.instructionsFa : manualCfg.instructionsEn;
+        return {
+          view: renderManualPaymentScreen({ plan, amount, instructions, locale, tr }),
         };
       }
       case 'wal': {
@@ -250,11 +283,15 @@ export class BillingBotHandlers {
           });
           const instructions =
             locale === 'fa' ? manualCfg.instructionsFa : manualCfg.instructionsEn;
+          const resolvedInstr = instructions
+            .trim()
+            .replace(/\{amount\}/g, String(amount))
+            .replace(/\{plan\}/g, planDisplayName(plan, locale));
           return {
             view: renderPrompt(
-              tr('receipt_prompt_submit', { amount, instructions }),
+              tr('receipt_prompt_submit', { amount, instructions: resolvedInstr || '—' }),
               tr,
-              `bil:plan:${plan.id}`,
+              `bil:mpay:${plan.id}`,
             ),
           };
         }
@@ -283,10 +320,47 @@ export class BillingBotHandlers {
 
       case 'rcm': {
         const cur = await this.deps.billing.getManualReceiptsConfig();
-        await this.deps.billing.setManualReceiptsEnabled(admin.id, !cur.enabled);
+        const next = await this.deps.billing.setManualReceiptsEnabled(admin.id, !cur.enabled);
         return {
           view: await this.buildAdminBillingHome(tr),
-          toast: tr('admin_manual_toggled'),
+          toast: next.enabled ? tr('toast_manual_pay_on') : tr('toast_manual_pay_off'),
+        };
+      }
+
+      case 'rcif':
+      case 'rcie': {
+        const targetLoc: Locale = action === 'rcif' ? 'fa' : 'en';
+        const cfg = await this.deps.billing.getManualReceiptsConfig();
+        const current =
+          (targetLoc === 'fa' ? cfg.instructionsFa : cfg.instructionsEn).trim() ||
+          tr('admin_manual_text_empty');
+        await this.deps.dialogs.set(admin.id, {
+          kind: 'admin_manual_pay_text',
+          locale: targetLoc,
+        });
+        return {
+          view: renderPrompt(
+            tr('admin_manual_text_prompt', {
+              lang: targetLoc === 'fa' ? 'فارسی' : 'English',
+              current,
+            }),
+            tr,
+            'adm:bil',
+            [inlineButton(tr('btn_admin_manual_text_clear'), `adm:rcic:${targetLoc}`)],
+          ),
+        };
+      }
+
+      case 'rcic': {
+        const targetLoc: Locale = parts[2] === 'en' ? 'en' : 'fa';
+        await this.deps.billing.updateManualPaymentInstructions(
+          admin.id,
+          targetLoc === 'fa' ? { instructionsFa: '' } : { instructionsEn: '' },
+        );
+        await this.deps.dialogs.clear(admin.id);
+        return {
+          view: await this.buildAdminBillingHome(tr),
+          toast: tr('toast_manual_text_cleared'),
         };
       }
 
@@ -303,8 +377,23 @@ export class BillingBotHandlers {
         return { view: renderAdminPlansList(list, locale, tr) };
       }
       case 'pa': {
-        await this.deps.dialogs.set(admin.id, { kind: 'admin_plan_create' });
-        return { view: renderPrompt(tr('admin_plan_prompt_create'), tr, 'adm:pl') };
+        const state: PlanWizardState = { kind: 'admin_plan_wizard', step: 'nameFa', draft: {} };
+        await this.deps.dialogs.set(admin.id, state);
+        return { view: renderPlanWizardStep(state, tr) };
+      }
+      case 'paw': {
+        const dialog = await this.deps.dialogs.get(admin.id);
+        if (dialog?.kind !== 'admin_plan_wizard') {
+          const list = await this.deps.plans.listAllPlans(admin.id);
+          return {
+            view: renderAdminPlansList(list, locale, tr),
+            toast: tr('toast_wizard_expired'),
+            alert: true,
+          };
+        }
+        const fieldCode = parts[2] ?? '';
+        const rawVal = parts[3] ?? '';
+        return this.advancePlanWizard(admin, dialog, fieldCode, rawVal, locale, tr);
       }
       case 'pv': {
         const id = parsePosInt(parts[2], 0);
@@ -341,10 +430,10 @@ export class BillingBotHandlers {
         const toggle = parts[3];
         const cur = await this.deps.plans.getPlan(id);
         const patch =
-          toggle === 'pai'
-            ? { allowPrivateAi: !cur.allowPrivateAi }
-            : toggle === 'qa'
-              ? { allowDiscussionQa: !cur.allowDiscussionQa }
+          toggle === 'qa'
+            ? { allowDiscussionQa: !cur.allowDiscussionQa }
+            : toggle === 'pai'
+              ? { allowPrivateAi: true }
               : null;
         if (!patch) throw new DomainError('VALIDATION', 'Unknown plan feature toggle.');
         const updated = await this.deps.plans.updatePlan(admin.id, id, patch);
@@ -372,7 +461,10 @@ export class BillingBotHandlers {
         const cur = await this.deps.promos.getPromo(admin.id, id);
         await this.deps.promos.setActive(admin.id, id, !cur.isActive);
         const list = await this.deps.promos.listPromos(admin.id, 1);
-        return { view: renderAdminPromosList(list, tr) };
+        return {
+          view: renderAdminPromosList(list, tr),
+          toast: !cur.isActive ? tr('toast_enabled') : tr('toast_paused'),
+        };
       }
 
       // --- Orders & Refunds ---
@@ -411,6 +503,32 @@ export class BillingBotHandlers {
         const target = receipt.planId ? `Plan #${receipt.planId}` : 'Wallet Top-Up';
         return { view: renderAdminReceiptDetail(receipt, target, tr) };
       }
+      case 'rcimg': {
+        const id = parsePosInt(parts[2], 0);
+        const receipt = await this.deps.billing.getReceiptForAdmin(admin.id, id);
+        const target = receipt.planId ? `Plan #${receipt.planId}` : 'Wallet Top-Up';
+        if (receipt.fileId) {
+          try {
+            await this.deps.api.call('sendPhoto', {
+              chat_id: admin.id,
+              photo: receipt.fileId,
+              caption: `#${receipt.id} · ${receipt.referenceText}`,
+            });
+          } catch {
+            await this.deps.api
+              .call('sendDocument', {
+                chat_id: admin.id,
+                document: receipt.fileId,
+                caption: `#${receipt.id} · ${receipt.referenceText}`,
+              })
+              .catch(() => undefined);
+          }
+        }
+        return {
+          view: renderAdminReceiptDetail(receipt, target, tr),
+          toast: receipt.fileId ? tr('toast_receipt_media_sent') : tr('toast_no_media'),
+        };
+      }
       case 'rca': {
         const id = parsePosInt(parts[2], 0);
         const out = await this.deps.billing.approveReceipt(admin.id, id);
@@ -445,6 +563,108 @@ export class BillingBotHandlers {
       default:
         return null;
     }
+  }
+
+  private async advancePlanWizard(
+    admin: User,
+    dialog: PlanWizardState,
+    fieldCode: string,
+    rawVal: string,
+    locale: Locale,
+    tr: Translator,
+  ): Promise<{ view: ScreenView; toast?: string; alert?: boolean }> {
+    const draft = { ...dialog.draft };
+    switch (fieldCode) {
+      case 'prc': {
+        draft.priceStars = parseNonNegInt(rawVal, 'priceStars');
+        const next: PlanWizardState = { kind: 'admin_plan_wizard', step: 'durationDays', draft };
+        await this.deps.dialogs.set(admin.id, next);
+        return { view: renderPlanWizardStep(next, tr), toast: tr('toast_saved') };
+      }
+      case 'dur': {
+        draft.durationDays = parseNonNegInt(rawVal, 'durationDays');
+        const next: PlanWizardState = { kind: 'admin_plan_wizard', step: 'maxChannels', draft };
+        await this.deps.dialogs.set(admin.id, next);
+        return { view: renderPlanWizardStep(next, tr), toast: tr('toast_saved') };
+      }
+      case 'ch': {
+        draft.maxChannels = parseNonNegInt(rawVal, 'maxChannels');
+        const next: PlanWizardState = {
+          kind: 'admin_plan_wizard',
+          step: 'maxSourcesPerChannel',
+          draft,
+        };
+        await this.deps.dialogs.set(admin.id, next);
+        return { view: renderPlanWizardStep(next, tr), toast: tr('toast_saved') };
+      }
+      case 'src': {
+        draft.maxSourcesPerChannel = parseNonNegInt(rawVal, 'maxSourcesPerChannel');
+        const next: PlanWizardState = { kind: 'admin_plan_wizard', step: 'dailyPosts', draft };
+        await this.deps.dialogs.set(admin.id, next);
+        return { view: renderPlanWizardStep(next, tr), toast: tr('toast_saved') };
+      }
+      case 'pub': {
+        draft.dailyPosts = parseNonNegInt(rawVal, 'dailyPosts');
+        const next: PlanWizardState = { kind: 'admin_plan_wizard', step: 'dailyAiRequests', draft };
+        await this.deps.dialogs.set(admin.id, next);
+        return { view: renderPlanWizardStep(next, tr), toast: tr('toast_saved') };
+      }
+      case 'ai': {
+        draft.dailyAiRequests = parseNonNegInt(rawVal, 'dailyAiRequests');
+        const next: PlanWizardState = {
+          kind: 'admin_plan_wizard',
+          step: 'allowDiscussionQa',
+          draft,
+        };
+        await this.deps.dialogs.set(admin.id, next);
+        return { view: renderPlanWizardStep(next, tr), toast: tr('toast_saved') };
+      }
+      case 'qa': {
+        const allowDiscussionQa = rawVal === '1';
+        const created = await this.finalizePlanWizard(admin.id, draft, allowDiscussionQa);
+        await this.deps.dialogs.clear(admin.id);
+        return {
+          view: renderAdminPlanDetail(created, locale, tr),
+          toast: tr('admin_plan_created_toast'),
+        };
+      }
+      default:
+        return { view: renderPlanWizardStep(dialog, tr) };
+    }
+  }
+
+  private async finalizePlanWizard(
+    adminId: number,
+    draft: PlanWizardState['draft'],
+    allowDiscussionQa: boolean,
+  ): Promise<Plan> {
+    const nameEn = (draft.nameEn ?? 'Custom Plan').trim();
+    const nameFa = (draft.nameFa ?? nameEn).trim();
+    const baseSlug =
+      nameEn
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 22) || 'plan';
+    const existingAll = await this.deps.plans.listAllPlans(adminId);
+    const taken = new Set(existingAll.map((p) => p.slug));
+    let slug = baseSlug.length >= 2 ? baseSlug : `plan_${this.deps.clock.now() % 10000}`;
+    if (taken.has(slug)) {
+      slug = `${slug.slice(0, 24)}_${this.deps.clock.now() % 100000}`;
+    }
+    return this.deps.plans.createPlan(adminId, {
+      slug,
+      nameEn,
+      nameFa,
+      priceStars: draft.priceStars ?? 0,
+      durationDays: draft.durationDays ?? 30,
+      maxChannels: draft.maxChannels ?? 1,
+      maxSourcesPerChannel: draft.maxSourcesPerChannel ?? 5,
+      dailyPosts: draft.dailyPosts ?? 20,
+      dailyAiRequests: draft.dailyAiRequests ?? 50,
+      allowPrivateAi: true,
+      allowDiscussionQa,
+    });
   }
 
   /** Returns a ScreenView if the dialog belongs to Phase 2 billing, or null otherwise. */
@@ -495,7 +715,7 @@ export class BillingBotHandlers {
         let referenceText = text;
         if (dialog.planId === null) {
           const [amtStr, ...rest] = text.split('|').map((s) => s.trim());
-          if (!amtStr || !/^\d+$/.test(amtStr) || rest.join('|').length < 3) {
+          if (!amtStr || !/^\d+$/.test(amtStr) || (!photoFileId && rest.join('|').length < 2)) {
             throw new DomainError(
               'VALIDATION',
               'Send AMOUNT | REFERENCE (for example: 250 | TX-99182).',
@@ -516,6 +736,16 @@ export class BillingBotHandlers {
         return renderNotice(tr('receipt_submitted_ok', { id: receipt.id }), tr);
       }
 
+      case 'admin_manual_pay_text': {
+        const nextText = text.toLowerCase() === 'clear' ? '' : text;
+        await this.deps.billing.updateManualPaymentInstructions(
+          user.id,
+          dialog.locale === 'fa' ? { instructionsFa: nextText } : { instructionsEn: nextText },
+        );
+        await this.deps.dialogs.clear(user.id);
+        return this.buildAdminBillingHome(tr);
+      }
+
       case 'admin_wallet_adjust': {
         const [deltaStr, ...noteParts] = text.split('|').map((s) => s.trim());
         if (!deltaStr || !/^[+-]?\d+$/.test(deltaStr)) {
@@ -530,6 +760,117 @@ export class BillingBotHandlers {
         await this.deps.dialogs.clear(user.id);
         const target = (await this.deps.users.getById(dialog.targetUserId))!;
         return renderAdminUserDetail(target, tr, entry.balanceAfter);
+      }
+
+      case 'admin_plan_wizard': {
+        // Backwards-compatible power-user single-line shortcut on step 1 if 11 |-separated fields are sent
+        if (dialog.step === 'nameFa' && text.includes('|')) {
+          const segs = text.split('|').map((s) => s.trim());
+          if (segs.length >= 11) {
+            const created = await this.deps.plans.createPlan(user.id, {
+              slug: segs[0]!,
+              nameEn: segs[1]!,
+              nameFa: segs[2]!,
+              priceStars: parseNonNegInt(segs[3]!, 'priceStars'),
+              durationDays: parseNonNegInt(segs[4]!, 'durationDays'),
+              maxChannels: parseNonNegInt(segs[5]!, 'maxChannels'),
+              maxSourcesPerChannel: parseNonNegInt(segs[6]!, 'maxSources'),
+              dailyAiRequests: parseNonNegInt(segs[7]!, 'dailyAi'),
+              dailyPosts: parseNonNegInt(segs[8]!, 'dailyPosts'),
+              allowPrivateAi: true,
+              allowDiscussionQa: segs[10] === '1',
+            });
+            await this.deps.dialogs.clear(user.id);
+            return renderAdminPlanDetail(created, locale, tr);
+          }
+        }
+
+        const draft = { ...dialog.draft };
+        switch (dialog.step) {
+          case 'nameFa': {
+            if (text.length < 2 || text.length > 60) {
+              throw new DomainError('VALIDATION', 'Plan name must be 2–60 characters.');
+            }
+            draft.nameFa = text;
+            const next: PlanWizardState = { kind: 'admin_plan_wizard', step: 'nameEn', draft };
+            await this.deps.dialogs.set(user.id, next);
+            return renderPlanWizardStep(next, tr);
+          }
+          case 'nameEn': {
+            if (text.length < 2 || text.length > 60) {
+              throw new DomainError('VALIDATION', 'English plan name must be 2–60 characters.');
+            }
+            draft.nameEn = text;
+            const next: PlanWizardState = { kind: 'admin_plan_wizard', step: 'priceStars', draft };
+            await this.deps.dialogs.set(user.id, next);
+            return renderPlanWizardStep(next, tr);
+          }
+          case 'priceStars': {
+            draft.priceStars = parseNonNegInt(text, 'priceStars');
+            const next: PlanWizardState = {
+              kind: 'admin_plan_wizard',
+              step: 'durationDays',
+              draft,
+            };
+            await this.deps.dialogs.set(user.id, next);
+            return renderPlanWizardStep(next, tr);
+          }
+          case 'durationDays': {
+            draft.durationDays = parseNonNegInt(text, 'durationDays');
+            const next: PlanWizardState = { kind: 'admin_plan_wizard', step: 'maxChannels', draft };
+            await this.deps.dialogs.set(user.id, next);
+            return renderPlanWizardStep(next, tr);
+          }
+          case 'maxChannels': {
+            draft.maxChannels = parseNonNegInt(text, 'maxChannels');
+            const next: PlanWizardState = {
+              kind: 'admin_plan_wizard',
+              step: 'maxSourcesPerChannel',
+              draft,
+            };
+            await this.deps.dialogs.set(user.id, next);
+            return renderPlanWizardStep(next, tr);
+          }
+          case 'maxSourcesPerChannel': {
+            draft.maxSourcesPerChannel = parseNonNegInt(text, 'maxSourcesPerChannel');
+            const next: PlanWizardState = { kind: 'admin_plan_wizard', step: 'dailyPosts', draft };
+            await this.deps.dialogs.set(user.id, next);
+            return renderPlanWizardStep(next, tr);
+          }
+          case 'dailyPosts': {
+            draft.dailyPosts = parseNonNegInt(text, 'dailyPosts');
+            const next: PlanWizardState = {
+              kind: 'admin_plan_wizard',
+              step: 'dailyAiRequests',
+              draft,
+            };
+            await this.deps.dialogs.set(user.id, next);
+            return renderPlanWizardStep(next, tr);
+          }
+          case 'dailyAiRequests': {
+            draft.dailyAiRequests = parseNonNegInt(text, 'dailyAiRequests');
+            const next: PlanWizardState = {
+              kind: 'admin_plan_wizard',
+              step: 'allowDiscussionQa',
+              draft,
+            };
+            await this.deps.dialogs.set(user.id, next);
+            return renderPlanWizardStep(next, tr);
+          }
+          case 'allowDiscussionQa': {
+            const lower = text.toLowerCase();
+            const qaOn =
+              lower === '1' ||
+              lower === 'yes' ||
+              lower === 'true' ||
+              lower === 'بله' ||
+              lower === 'فعال';
+            const created = await this.finalizePlanWizard(user.id, draft, qaOn);
+            await this.deps.dialogs.clear(user.id);
+            return renderAdminPlanDetail(created, locale, tr);
+          }
+        }
+        return null;
       }
 
       case 'admin_plan_create': {
@@ -550,7 +891,7 @@ export class BillingBotHandlers {
           maxSourcesPerChannel: parseNonNegInt(segs[6]!, 'maxSources'),
           dailyAiRequests: parseNonNegInt(segs[7]!, 'dailyAi'),
           dailyPosts: parseNonNegInt(segs[8]!, 'dailyPosts'),
-          allowPrivateAi: segs[9] === '1',
+          allowPrivateAi: true,
           allowDiscussionQa: segs[10] === '1',
         });
         await this.deps.dialogs.clear(user.id);
@@ -712,6 +1053,93 @@ export class BillingBotHandlers {
       this.botUsernameCache = null;
     }
     return this.botUsernameCache;
+  }
+}
+
+function renderPlanWizardStep(state: PlanWizardState, tr: Translator): ScreenView {
+  const cancelRow = [inlineButton(tr('btn_cancel'), 'adm:pl')];
+  switch (state.step) {
+    case 'nameFa':
+      return { text: tr('plan_wiz_step_name_fa'), keyboard: [cancelRow] };
+    case 'nameEn':
+      return {
+        text: tr('plan_wiz_step_name_en', { nameFa: state.draft.nameFa ?? '' }),
+        keyboard: [cancelRow],
+      };
+    case 'priceStars':
+      return {
+        text: tr('plan_wiz_step_price'),
+        keyboard: [
+          [
+            inlineButton(tr('plan_price_free'), 'adm:paw:prc:0'),
+            inlineButton('100 ⭐', 'adm:paw:prc:100'),
+          ],
+          [inlineButton('250 ⭐', 'adm:paw:prc:250'), inlineButton('500 ⭐', 'adm:paw:prc:500')],
+          cancelRow,
+        ],
+      };
+    case 'durationDays':
+      return {
+        text: tr('plan_wiz_step_duration'),
+        keyboard: [
+          [
+            inlineButton(tr('admin_plan_unlimited_days'), 'adm:paw:dur:0'),
+            inlineButton(tr('admin_plan_days_val', { days: 7 }), 'adm:paw:dur:7'),
+          ],
+          [
+            inlineButton(tr('admin_plan_days_val', { days: 30 }), 'adm:paw:dur:30'),
+            inlineButton(tr('admin_plan_days_val', { days: 90 }), 'adm:paw:dur:90'),
+          ],
+          cancelRow,
+        ],
+      };
+    case 'maxChannels':
+      return {
+        text: tr('plan_wiz_step_channels'),
+        keyboard: [
+          [inlineButton('1', 'adm:paw:ch:1'), inlineButton('3', 'adm:paw:ch:3')],
+          [inlineButton('5', 'adm:paw:ch:5'), inlineButton('20', 'adm:paw:ch:20')],
+          cancelRow,
+        ],
+      };
+    case 'maxSourcesPerChannel':
+      return {
+        text: tr('plan_wiz_step_sources'),
+        keyboard: [
+          [inlineButton('3', 'adm:paw:src:3'), inlineButton('10', 'adm:paw:src:10')],
+          [inlineButton('20', 'adm:paw:src:20'), inlineButton('50', 'adm:paw:src:50')],
+          cancelRow,
+        ],
+      };
+    case 'dailyPosts':
+      return {
+        text: tr('plan_wiz_step_posts'),
+        keyboard: [
+          [inlineButton('10', 'adm:paw:pub:10'), inlineButton('50', 'adm:paw:pub:50')],
+          [inlineButton('100', 'adm:paw:pub:100'), inlineButton('500', 'adm:paw:pub:500')],
+          cancelRow,
+        ],
+      };
+    case 'dailyAiRequests':
+      return {
+        text: tr('plan_wiz_step_ai'),
+        keyboard: [
+          [inlineButton('20', 'adm:paw:ai:20'), inlineButton('100', 'adm:paw:ai:100')],
+          [inlineButton('300', 'adm:paw:ai:300'), inlineButton('1000', 'adm:paw:ai:1000')],
+          cancelRow,
+        ],
+      };
+    case 'allowDiscussionQa':
+      return {
+        text: tr('plan_wiz_step_qa'),
+        keyboard: [
+          [
+            inlineButton(tr('yes_badge'), 'adm:paw:qa:1'),
+            inlineButton(tr('no_badge'), 'adm:paw:qa:0'),
+          ],
+          cancelRow,
+        ],
+      };
   }
 }
 

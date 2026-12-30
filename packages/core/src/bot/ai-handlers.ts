@@ -114,21 +114,11 @@ export class AiBotHandlers {
 
       case 'pref': {
         const channelId = parsePosInt(parts[2], 0);
-        const ch = await this.deps.channels.getChannelForActor(user.id, channelId);
-        await this.deps.channels.updateContentConfig(user.id, channelId, {
-          preferPrivateAi: !ch.contentConfig.preferPrivateAi,
-        });
         const res = await this.deps.ai.listChannelProviders(user.id, channelId, 1);
         const defMap = await this.deps.ai.getDefaultModelsMap(res.page.items);
         return {
-          view: renderChannelProvidersList(
-            res.channel,
-            res.allowPrivateAi,
-            res.page,
-            nowSec,
-            tr,
-            defMap,
-          ),
+          view: renderChannelProvidersList(res.channel, true, res.page, nowSec, tr, defMap),
+          toast: tr('toast_ai_priority_auto'),
         };
       }
 
@@ -155,14 +145,7 @@ export class AiBotHandlers {
           };
         }
         const channelId = parsePosInt(parts[3], 0);
-        const res = await this.deps.ai.listChannelProviders(user.id, channelId, 1);
-        if (!res.allowPrivateAi && user.role !== 'super_admin') {
-          throw new DomainError(
-            'LIMIT_EXCEEDED',
-            'Private AI requires a plan with Private AI enabled.',
-            { limitKind: 'private_ai' },
-          );
-        }
+        await this.deps.ai.listChannelProviders(user.id, channelId, 1);
         await this.deps.dialogs.set(user.id, {
           kind: 'ai_direct_baseurl',
           scope: 'channel',
@@ -256,7 +239,10 @@ export class AiBotHandlers {
             banner,
             testRes.defaultModel,
           ),
-          toast: testRes.ok ? `✅ ${testRes.latencyMs}ms` : undefined,
+          toast: testRes.ok
+            ? tr('toast_ai_conn_ok', { ms: testRes.latencyMs })
+            : tr('toast_ai_conn_fail'),
+          alert: !testRes.ok,
         };
       }
 
@@ -304,6 +290,7 @@ export class AiBotHandlers {
         });
         return {
           view: renderProviderDetail(updated, modelCount, nowSec, tr, undefined, defaultModel),
+          toast: updated.isActive ? tr('toast_enabled') : tr('toast_paused'),
         };
       }
 
@@ -313,7 +300,10 @@ export class AiBotHandlers {
         const idx = PRIORITY_CYCLE.indexOf(provider.priority as (typeof PRIORITY_CYCLE)[number]);
         const nextP = PRIORITY_CYCLE[(idx + 1) % PRIORITY_CYCLE.length]!;
         const updated = await this.deps.ai.updateProvider(user.id, pid, { priority: nextP });
-        return { view: renderProviderAdvancedMenu(updated, modelCount, tr) };
+        return {
+          view: renderProviderAdvancedMenu(updated, modelCount, tr),
+          toast: tr('toast_priority_changed', { priority: nextP }),
+        };
       }
 
       case 'rc': {
@@ -452,7 +442,7 @@ export class AiBotHandlers {
         const st: BrowseFilterState = { query: null, family: null, page: 1 };
         await this.setBrowseState(user.id, pid, st);
         const res = await this.deps.ai.browseProviderModels(user.id, pid, { page: 1 });
-        return { view: renderModelExplorer(res, tr) };
+        return { view: renderModelExplorer(res, tr), toast: tr('toast_filter_cleared') };
       }
 
       case 'bx': {
@@ -466,7 +456,7 @@ export class AiBotHandlers {
           page: 1,
           refresh: true,
         });
-        return { view: renderModelExplorer(res, tr) };
+        return { view: renderModelExplorer(res, tr), toast: tr('toast_refreshed') };
       }
 
       case 'bt': {
@@ -526,7 +516,9 @@ export class AiBotHandlers {
         const result = await this.deps.ai.testModel(user.id, mid);
         return {
           view: renderModelDetail(result.model, result.provider, tr, result),
-          toast: result.ok ? `✅ ${result.latencyMs}ms` : '❌ Ping failed',
+          toast: result.ok
+            ? tr('toast_ai_conn_ok', { ms: result.latencyMs })
+            : tr('toast_ai_conn_fail'),
           alert: !result.ok,
         };
       }
@@ -537,7 +529,10 @@ export class AiBotHandlers {
         const idx = ROLE_CYCLE.indexOf(model.role);
         const nextRole = ROLE_CYCLE[(idx + 1) % ROLE_CYCLE.length]!;
         const updated = await this.deps.ai.updateModel(user.id, mid, { role: nextRole });
-        return { view: renderModelDetail(updated, provider, tr) };
+        return {
+          view: renderModelDetail(updated, provider, tr),
+          toast: tr('toast_role_changed', { role: nextRole }),
+        };
       }
 
       case 'mp': {
@@ -546,14 +541,17 @@ export class AiBotHandlers {
         const idx = PRIORITY_CYCLE.indexOf(model.priority as (typeof PRIORITY_CYCLE)[number]);
         const nextP = PRIORITY_CYCLE[(idx + 1) % PRIORITY_CYCLE.length]!;
         const updated = await this.deps.ai.updateModel(user.id, mid, { priority: nextP });
-        return { view: renderModelDetail(updated, provider, tr) };
+        return {
+          view: renderModelDetail(updated, provider, tr),
+          toast: tr('toast_priority_changed', { priority: nextP }),
+        };
       }
 
       case 'md': {
         const mid = parsePosInt(parts[2], 0);
         const provider = await this.deps.ai.deleteModel(user.id, mid);
         const { page: list } = await this.deps.ai.listProviderModels(user.id, provider.id, 1);
-        return { view: renderEnabledModelsList(provider, list, tr) };
+        return { view: renderEnabledModelsList(provider, list, tr), toast: tr('toast_deleted') };
       }
 
       default:

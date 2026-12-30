@@ -353,14 +353,8 @@ export class AiService {
     pageSize = 6,
   ): Promise<{ channel: Channel; allowPrivateAi: boolean; page: PageResult<AiProvider> }> {
     const channel = await this.assertChannelReadAccess(actorId, channelId);
-    const [actor, ent, list] = await Promise.all([
-      this.users.getById(actorId),
-      this.plans.getUserEntitlements(channel.ownerUserId),
-      this.providers.listByChannel(channel.id, page, pageSize),
-    ]);
-    const allowPrivateAi =
-      actor?.role === 'super_admin' || (ent.hasActivePlan && ent.plan.allowPrivateAi);
-    return { channel, allowPrivateAi, page: list };
+    const list = await this.providers.listByChannel(channel.id, page, pageSize);
+    return { channel, allowPrivateAi: true, page: list };
   }
 
   async getProviderForActor(
@@ -912,15 +906,13 @@ export class AiService {
     const channel = await this.channels.getById(channelId);
     if (!channel) return { ready: false, reason: 'no_provider' };
 
-    const ent = await this.plans.getUserEntitlements(channel.ownerUserId);
-    const allowPrivate = ent.hasActivePlan && ent.plan.allowPrivateAi;
     const now = this.clock.now();
 
-    const activeProviders: AiProviderWithSecrets[] = [];
-    if (allowPrivate && channel.contentConfig.preferPrivateAi !== false) {
-      activeProviders.push(...(await this.providers.listActiveWithSecrets('channel', channel.id)));
-    }
-    activeProviders.push(...(await this.providers.listActiveWithSecrets('public', null)));
+    // Strict priority order: User's own channel providers (by priority) -> Platform public providers last
+    const activeProviders: AiProviderWithSecrets[] = [
+      ...(await this.providers.listActiveWithSecrets('channel', channel.id)),
+      ...(await this.providers.listActiveWithSecrets('public', null)),
+    ];
 
     if (activeProviders.length === 0) {
       return { ready: false, reason: 'no_provider' };
@@ -941,7 +933,7 @@ export class AiService {
 
     const candidates = await this.resolveCandidates({
       channel,
-      allowPrivate,
+      allowPrivate: true,
       role: 'default',
       preferredModelId: channel.contentConfig.preferredModelId,
     });
@@ -1059,28 +1051,23 @@ export class AiService {
     }
 
     let channel: Channel | null = null;
-    let allowPrivate = false;
     if (opts.channelId !== undefined) {
       channel = await this.channels.getById(opts.channelId);
-      if (channel) {
-        const ent = await this.plans.getUserEntitlements(channel.ownerUserId);
-        allowPrivate = ent.hasActivePlan && ent.plan.allowPrivateAi;
-        if (opts.enforceQuota) {
-          const q = await this.plans.consumeDailyQuota(channel.ownerUserId, 'ai_requests', 1);
-          if (!q.allowed) {
-            throw new DomainError(
-              'LIMIT_EXCEEDED',
-              `Daily AI request quota reached (${q.used}/${q.limit}). Upgrade your plan or wait until tomorrow UTC.`,
-              { limitKind: 'ai_requests', used: q.used, limit: q.limit },
-            );
-          }
+      if (channel && opts.enforceQuota) {
+        const q = await this.plans.consumeDailyQuota(channel.ownerUserId, 'ai_requests', 1);
+        if (!q.allowed) {
+          throw new DomainError(
+            'LIMIT_EXCEEDED',
+            `Daily AI request quota reached (${q.used}/${q.limit}). Upgrade your plan or wait until tomorrow UTC.`,
+            { limitKind: 'ai_requests', used: q.used, limit: q.limit },
+          );
         }
       }
     }
 
     const candidates = await this.resolveCandidates({
       channel,
-      allowPrivate,
+      allowPrivate: channel !== null,
       role: opts.role ?? 'default',
       preferredModelId: opts.preferredModelId ?? channel?.contentConfig.preferredModelId ?? null,
     });
@@ -1329,12 +1316,8 @@ export class AiService {
     const now = this.clock.now();
     const providerList: AiProviderWithSecrets[] = [];
 
-    const wantPrivateFirst =
-      opts.channel !== null &&
-      opts.allowPrivate &&
-      opts.channel.contentConfig.preferPrivateAi !== false;
-
-    if (wantPrivateFirst && opts.channel) {
+    // Strict priority: User's primary provider -> User's fallback providers -> Platform public providers LAST!
+    if (opts.channel !== null && opts.allowPrivate) {
       providerList.push(
         ...(await this.providers.listActiveWithSecrets('channel', opts.channel.id)),
       );
@@ -1368,9 +1351,12 @@ export class AiService {
       }
     }
 
-    // If a specific preferred model exists across healthy candidates, promote it globally to the front
+    // If a specific preferred model exists, promote it WITHIN its scope only (never let public jump ahead of channel!)
     if (opts.preferredModelId) {
       out.sort((a, b) => {
+        const aScope = a.provider.scope === 'channel' ? 0 : 1;
+        const bScope = b.provider.scope === 'channel' ? 0 : 1;
+        if (aScope !== bScope) return aScope - bScope;
         const aMatch = a.model.modelId === opts.preferredModelId ? 0 : 1;
         const bMatch = b.model.modelId === opts.preferredModelId ? 0 : 1;
         return aMatch - bMatch;
@@ -1425,18 +1411,8 @@ export class AiService {
   }
 
   private async assertChannelByokAccess(actorId: number, channelId: number): Promise<Channel> {
-    const channel = await this.assertChannelReadAccess(actorId, channelId);
-    const actor = await this.users.getById(actorId);
-    if (actor?.role === 'super_admin') return channel;
-    const ent = await this.plans.getUserEntitlements(channel.ownerUserId);
-    if (!ent.hasActivePlan || !ent.plan.allowPrivateAi) {
-      throw new DomainError(
-        'LIMIT_EXCEEDED',
-        `Private AI providers require a plan with Private AI enabled (current plan: ${ent.plan.nameEn}).`,
-        { limitKind: 'private_ai', planName: ent.plan.nameEn },
-      );
-    }
-    return channel;
+    // Private AI providers (BYOK) are free and unlocked for all channel owners!
+    return this.assertChannelReadAccess(actorId, channelId);
   }
 
   private async encryptSecret(

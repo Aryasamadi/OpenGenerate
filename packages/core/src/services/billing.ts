@@ -95,6 +95,44 @@ export class BillingService {
     return next;
   }
 
+  /** Update admin-configured manual payment instructions (card/wallet/account details, or empty string). */
+  async updateManualPaymentInstructions(
+    actorId: number,
+    patch: { instructionsFa?: string; instructionsEn?: string },
+  ): Promise<ManualReceiptsConfig> {
+    await this.userMgmt.assertSuperAdmin(actorId);
+    const cur = await this.getManualReceiptsConfig();
+    const sanitize = (raw: string): string => {
+      const trimmed = raw.trim();
+      if (trimmed.length > 2000) {
+        throw new DomainError(
+          'VALIDATION',
+          'Manual payment instructions cannot exceed 2000 characters.',
+        );
+      }
+      return trimmed;
+    };
+    const next: ManualReceiptsConfig = {
+      ...cur,
+      instructionsFa:
+        patch.instructionsFa !== undefined ? sanitize(patch.instructionsFa) : cur.instructionsFa,
+      instructionsEn:
+        patch.instructionsEn !== undefined ? sanitize(patch.instructionsEn) : cur.instructionsEn,
+    };
+    await this.settings.set(MANUAL_RECEIPTS_KEY, next, actorId);
+    await this.audit.record({
+      actorId,
+      action: 'billing.manual_instructions_updated',
+      targetType: 'setting',
+      targetId: MANUAL_RECEIPTS_KEY,
+      details: {
+        updatedFa: patch.instructionsFa !== undefined,
+        updatedEn: patch.instructionsEn !== undefined,
+      },
+    });
+    return next;
+  }
+
   // ---------------------------------------------------------------------------
   // Telegram Stars Checkout (XTR — First-Class Payment Rail)
   // ---------------------------------------------------------------------------
@@ -563,9 +601,14 @@ export class BillingService {
       );
     }
 
-    const referenceText = input.referenceText.trim();
-    if (referenceText.length < 3 || referenceText.length > 500) {
-      throw new DomainError('VALIDATION', 'Receipt reference must be 3–500 characters.');
+    const rawRef = (input.referenceText ?? '').trim();
+    const hasFile = Boolean(input.fileId && input.fileId.trim().length > 0);
+    const referenceText = rawRef || (hasFile ? 'Receipt media attached' : '');
+    if (referenceText.length < 2 || referenceText.length > 500) {
+      throw new DomainError(
+        'VALIDATION',
+        'Send a receipt photo/file or a payment reference text (2–500 characters).',
+      );
     }
 
     let planId: number | null = null;

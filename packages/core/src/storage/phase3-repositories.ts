@@ -10,11 +10,13 @@ export type QaTriggerMode = 'reply' | 'mention';
 export interface ChannelContentConfig {
   topics: string[];
   style: WritingStyle;
+  customStyle: string | null;
   signature: string | null;
   aiPrompt: string | null;
   adFilterEnabled: boolean;
   minRelevanceScore: number;
   maxWords: number;
+  hashtagsEnabled: boolean;
   maxHashtags: number;
   includeSourceLink: boolean;
   mediaMode: MediaMode;
@@ -33,11 +35,13 @@ export interface ChannelContentConfig {
 export const DEFAULT_CONTENT_CONFIG: ChannelContentConfig = {
   topics: [],
   style: 'news',
+  customStyle: null,
   signature: null,
   aiPrompt: null,
   adFilterEnabled: true,
   minRelevanceScore: 60,
   maxWords: 250,
+  hashtagsEnabled: true,
   maxHashtags: 5,
   includeSourceLink: true,
   mediaMode: 'auto',
@@ -76,6 +80,10 @@ export function normalizeContentConfig(raw: unknown): ChannelContentConfig {
       ? obj.topics.filter((x): x is string => typeof x === 'string')
       : [],
     style,
+    customStyle:
+      typeof obj.customStyle === 'string' && obj.customStyle.trim()
+        ? obj.customStyle.trim().slice(0, 120)
+        : null,
     signature: typeof obj.signature === 'string' && obj.signature.trim() ? obj.signature : null,
     aiPrompt: typeof obj.aiPrompt === 'string' && obj.aiPrompt.trim() ? obj.aiPrompt : null,
     adFilterEnabled:
@@ -90,6 +98,10 @@ export function normalizeContentConfig(raw: unknown): ChannelContentConfig {
       typeof obj.maxWords === 'number' && Number.isFinite(obj.maxWords)
         ? Math.min(2000, Math.max(30, Math.round(obj.maxWords)))
         : DEFAULT_CONTENT_CONFIG.maxWords,
+    hashtagsEnabled:
+      typeof obj.hashtagsEnabled === 'boolean'
+        ? obj.hashtagsEnabled
+        : DEFAULT_CONTENT_CONFIG.hashtagsEnabled,
     maxHashtags:
       typeof obj.maxHashtags === 'number' && Number.isFinite(obj.maxHashtags)
         ? Math.min(15, Math.max(0, Math.round(obj.maxHashtags)))

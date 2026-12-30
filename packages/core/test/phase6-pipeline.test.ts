@@ -51,7 +51,7 @@ describe('Phase 6 Quiet-Hours Scheduler & Telegram HTML Formatter', () => {
       '#هوش_مصنوعی',
     ]);
 
-    // Broken HTML from AI is safely escaped; auto mode downgrades oversized photo caption (>1024) to text-only
+    // Broken HTML from AI is safely escaped; auto mode preserves photo and fits caption cleanly <= 1024 chars
     const longBody = `<b>Unclosed bold tag ${'word '.repeat(260)}`;
     const autoRes = assembleTelegramPost({
       title: 'Deep Analysis',
@@ -63,7 +63,8 @@ describe('Phase 6 Quiet-Hours Scheduler & Telegram HTML Formatter', () => {
       mediaType: 'photo',
       mediaUrl: 'https://cdn.example.com/a.jpg',
     });
-    expect(autoRes.mediaType).toBeNull();
+    expect(autoRes.mediaType).toBe('photo');
+    expect(autoRes.renderedHtml.length).toBeLessThanOrEqual(1024);
     expect(autoRes.renderedHtml).toContain('منبع');
     expect(autoRes.renderedHtml).toContain('📣 <b>@mychan</b>');
 

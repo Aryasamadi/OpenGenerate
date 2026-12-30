@@ -52,7 +52,7 @@ export interface SourceConfig {
 
 export const DEFAULT_SOURCE_CONFIG: SourceConfig = {
   maxItemsPerPoll: 15,
-  fetchFullArticle: false,
+  fetchFullArticle: true,
   maxFullArticleFetches: 5,
   headers: {},
   linkPattern: null,

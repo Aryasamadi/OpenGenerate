@@ -148,11 +148,11 @@ export function renderAdminUsersList(
   tr: Translator,
 ): ScreenView {
   const fCode = encodeUserFilter(filter);
+  // Strictly binary (max 2 buttons per row)
   const rows: InlineKeyboardButton[][] = [
     [
       inlineButton(markActive(tr('btn_filter_all'), filter === 'all'), 'adm:ul:a:1'),
       inlineButton(markActive(tr('btn_filter_users'), filter === 'user'), 'adm:ul:u:1'),
-      inlineButton(markActive(tr('btn_filter_banned'), filter === 'banned'), 'adm:ul:b:1'),
     ],
     [
       inlineButton(
@@ -160,6 +160,9 @@ export function renderAdminUsersList(
         'adm:ul:c:1',
       ),
       inlineButton(markActive(tr('btn_filter_admins'), filter === 'super_admin'), 'adm:ul:s:1'),
+    ],
+    [
+      inlineButton(markActive(tr('btn_filter_banned'), filter === 'banned'), 'adm:ul:b:1'),
       inlineButton(tr('btn_search_user'), 'adm:us'),
     ],
   ];
@@ -245,6 +248,7 @@ export function renderAdminUserDetail(
     text += `\n${tr('admin_wallet_line', { balance: walletBalance })}`;
   }
 
+  // Strictly binary (max 2 buttons per row)
   const rows: InlineKeyboardButton[][] = [
     [
       target.isBanned
@@ -261,12 +265,14 @@ export function renderAdminUserDetail(
         markActive(tr('btn_role_ch_admin'), target.role === 'channel_admin'),
         `adm:ur:${target.id}:c`,
       ),
+    ],
+    [
       inlineButton(
         markActive(tr('btn_role_super'), target.role === 'super_admin'),
         `adm:ur:${target.id}:s`,
       ),
+      inlineButton(tr('btn_back'), 'adm:ul:a:1'),
     ],
-    [inlineButton(tr('btn_back'), 'adm:ul:a:1')],
   ];
 
   return { text, keyboard: rows };
@@ -321,10 +327,13 @@ export function renderAdminTicketsList(
   tr: Translator,
 ): ScreenView {
   const fCode = encodeTicketFilter(filter);
+  // Strictly binary (max 2 buttons per row)
   const rows: InlineKeyboardButton[][] = [
     [
       inlineButton(markActive(tr('btn_filter_open'), filter === 'open'), 'adm:tl:o:1'),
       inlineButton(markActive(tr('btn_filter_answered'), filter === 'answered'), 'adm:tl:a:1'),
+    ],
+    [
       inlineButton(markActive(tr('btn_filter_closed'), filter === 'closed'), 'adm:tl:c:1'),
       inlineButton(markActive(tr('btn_filter_all'), filter === 'all'), 'adm:tl:x:1'),
     ],

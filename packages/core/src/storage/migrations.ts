@@ -792,6 +792,16 @@ export const migrations: Migration[] = [
       ),
     ],
   },
+  {
+    id: '0011_rich_deep_article',
+    steps: [
+      {
+        op: 'addColumn',
+        table: 'posts',
+        column: col.text('deep_article_html').build(),
+      },
+    ],
+  },
 ];
 
 /** Fold migrations into the current schema. Throws on inconsistent history. */

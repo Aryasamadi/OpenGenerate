@@ -123,7 +123,7 @@ export function renderPlanDetail(
     maxSources: plan.maxSourcesPerChannel,
     dailyAi: plan.dailyAiRequests,
     dailyPosts: plan.dailyPosts,
-    privateAi: plan.allowPrivateAi ? tr('yes_badge') : tr('no_badge'),
+    privateAi: tr('yes_badge'),
     qa: plan.allowDiscussionQa ? tr('yes_badge') : tr('no_badge'),
   });
 
@@ -138,19 +138,55 @@ export function renderPlanDetail(
 
   const rows: InlineKeyboardButton[][] = [];
   if (plan.priceStars > 0) {
-    rows.push([inlineButton(tr('btn_pay_stars', { amount: finalAmount }), `bil:pay:s:${plan.id}`)]);
-    rows.push([inlineButton(tr('btn_pay_wallet', { balance }), `bil:pay:w:${plan.id}`)]);
     rows.push([
+      inlineButton(tr('btn_pay_stars', { amount: finalAmount }), `bil:pay:s:${plan.id}`),
+      inlineButton(tr('btn_pay_wallet', { balance }), `bil:pay:w:${plan.id}`),
+    ]);
+    const secondaryRow: InlineKeyboardButton[] = [
       opts.promo
         ? inlineButton(tr('btn_clear_promo'), `bil:pcl:${plan.id}`)
         : inlineButton(tr('btn_apply_promo'), `bil:prm:${plan.id}`),
-    ]);
+    ];
     if (opts.manualReceiptsEnabled) {
-      rows.push([inlineButton(tr('btn_submit_receipt'), `bil:subr:${plan.id}`)]);
+      secondaryRow.push(inlineButton(tr('btn_manual_payment'), `bil:mpay:${plan.id}`));
     }
+    rows.push(secondaryRow);
   }
   rows.push([inlineButton(tr('btn_back'), 'bil:plans')]);
   return { text, keyboard: rows };
+}
+
+/** Manual payment screen displaying the admin's custom payment text (or clean summary) + "Send Receipt" button. */
+export function renderManualPaymentScreen(opts: {
+  plan: Plan;
+  amount: number;
+  instructions: string;
+  locale: Locale;
+  tr: Translator;
+}): ScreenView {
+  const planName = planDisplayName(opts.plan, opts.locale);
+  const resolvedInstructions = opts.instructions
+    .trim()
+    .replace(/\{amount\}/g, String(opts.amount))
+    .replace(/\{plan\}/g, planName);
+
+  const lines: string[] = [
+    opts.tr('manual_pay_title', { planName }),
+    '',
+    opts.tr('manual_pay_amount_line', { amount: opts.amount }),
+  ];
+  if (resolvedInstructions) {
+    lines.push('', `<blockquote>${escapeHtml(resolvedInstructions)}</blockquote>`);
+  }
+  lines.push('', opts.tr('manual_pay_footer_hint'));
+
+  return {
+    text: lines.join('\n'),
+    keyboard: [
+      [inlineButton(opts.tr('btn_send_receipt'), `bil:subr:${opts.plan.id}`)],
+      [inlineButton(opts.tr('btn_back'), `bil:plan:${opts.plan.id}`)],
+    ],
+  };
 }
 
 export function renderWalletView(
@@ -170,16 +206,13 @@ export function renderWalletView(
           })
           .join('\n');
 
+  // Strictly binary (2 buttons per row)
   const rows: InlineKeyboardButton[][] = [
-    [
-      inlineButton('⭐ +100', 'bil:top:100'),
-      inlineButton('⭐ +250', 'bil:top:250'),
-      inlineButton('⭐ +500', 'bil:top:500'),
-    ],
-    [inlineButton(tr('btn_topup_custom'), 'bil:topc')],
+    [inlineButton('⭐ +100', 'bil:top:100'), inlineButton('⭐ +250', 'bil:top:250')],
+    [inlineButton('⭐ +500', 'bil:top:500'), inlineButton(tr('btn_topup_custom'), 'bil:topc')],
   ];
   if (manualReceiptsEnabled) {
-    rows.push([inlineButton(tr('btn_submit_receipt'), 'bil:subr:0')]);
+    rows.push([inlineButton(tr('btn_send_receipt'), 'bil:subr:0')]);
   }
   const nav = paginationRow(
     history.page,
@@ -280,20 +313,26 @@ export function renderAdminBillingHome(
   return {
     text: `${tr('admin_billing_title')}\n\n${body}`,
     keyboard: [
-      [inlineButton(tr('btn_admin_free_plan'), 'adm:fp')],
       [
+        inlineButton(tr('btn_admin_free_plan'), 'adm:fp'),
         inlineButton(tr('btn_admin_plans'), 'adm:pl'),
+      ],
+      [
         inlineButton(tr('btn_admin_promos'), 'adm:prl:1'),
-      ],
-      [
         inlineButton(tr('btn_admin_orders'), 'adm:orl:p:1'),
-        inlineButton(tr('btn_admin_receipts'), 'adm:rcl:p:1'),
       ],
       [
+        inlineButton(tr('btn_admin_receipts'), 'adm:rcl:p:1'),
         inlineButton(
-          tr('btn_admin_toggle_manual', { state: data.manualEnabled ? 'ON' : 'OFF' }),
+          tr('btn_admin_toggle_manual', {
+            state: data.manualEnabled ? tr('yes_badge') : tr('no_badge'),
+          }),
           'adm:rcm',
         ),
+      ],
+      [
+        inlineButton(tr('btn_admin_manual_text_fa'), 'adm:rcif'),
+        inlineButton(tr('btn_admin_manual_text_en'), 'adm:rcie'),
       ],
       [inlineButton(tr('btn_back'), 'adm:home')],
     ],
@@ -340,7 +379,7 @@ export function renderAdminPlanDetail(plan: Plan, locale: Locale, tr: Translator
     maxSources: plan.maxSourcesPerChannel,
     dailyAi: plan.dailyAiRequests,
     dailyPosts: plan.dailyPosts,
-    privateAi: plan.allowPrivateAi ? tr('yes_badge') : tr('no_badge'),
+    privateAi: tr('yes_badge'),
     qa: plan.allowDiscussionQa ? tr('yes_badge') : tr('no_badge'),
   });
   const text = `${body}\n${statusLine}`;
@@ -352,6 +391,10 @@ export function renderAdminPlanDetail(plan: Plan, locale: Locale, tr: Translator
         inlineButton(
           `${plan.isActive ? '🔴' : '🟢'} ${tr('btn_admin_toggle_plan')}`,
           `adm:pt:${plan.id}`,
+        ),
+        inlineButton(
+          tr('btn_pf_qa', { state: plan.allowDiscussionQa ? tr('yes_badge') : tr('no_badge') }),
+          `adm:pft:${plan.id}:qa`,
         ),
       ],
       [
@@ -368,18 +411,6 @@ export function renderAdminPlanDetail(plan: Plan, locale: Locale, tr: Translator
       [
         inlineButton(tr('btn_pf_ai', { val: plan.dailyAiRequests }), `adm:pf:${plan.id}:ai`),
         inlineButton(tr('btn_pf_price', { val: plan.priceStars }), `adm:pf:${plan.id}:prc`),
-      ],
-      [
-        inlineButton(
-          tr('btn_pf_private_ai', {
-            state: plan.allowPrivateAi ? tr('yes_badge') : tr('no_badge'),
-          }),
-          `adm:pft:${plan.id}:pai`,
-        ),
-        inlineButton(
-          tr('btn_pf_qa', { state: plan.allowDiscussionQa ? tr('yes_badge') : tr('no_badge') }),
-          `adm:pft:${plan.id}:qa`,
-        ),
       ],
       [inlineButton(tr('btn_back'), 'adm:pl')],
     ],
@@ -439,12 +470,13 @@ export function renderAdminOrdersList(
   tr: Translator,
 ): ScreenView {
   const fCode = encodeOrderFilter(filter);
+  const flt = (f: 'all' | OrderStatus, label: string, code: string) =>
+    inlineButton(filter === f ? `• ${label} •` : label, `adm:orl:${code}:1`);
+
+  // Strictly binary (max 2 buttons per row)
   const rows: InlineKeyboardButton[][] = [
-    [
-      inlineButton(filter === 'paid' ? '• Paid •' : 'Paid', 'adm:orl:p:1'),
-      inlineButton(filter === 'refunded' ? '• Refunded •' : 'Refunded', 'adm:orl:r:1'),
-      inlineButton(filter === 'all' ? '• All •' : 'All', 'adm:orl:x:1'),
-    ],
+    [flt('paid', tr('order_filter_paid'), 'p'), flt('refunded', tr('order_filter_refunded'), 'r')],
+    [flt('all', tr('btn_filter_all'), 'x')],
   ];
   for (const o of page.items) {
     const icon = o.status === 'paid' ? '✅' : o.status === 'refunded' ? '↩️' : '⏳';
@@ -529,12 +561,16 @@ export function renderAdminReceiptsList(
   tr: Translator,
 ): ScreenView {
   const fCode = encodeReceiptFilter(filter);
+  const flt = (f: 'all' | ReceiptStatus, label: string, code: string) =>
+    inlineButton(filter === f ? `• ${label} •` : label, `adm:rcl:${code}:1`);
+
+  // Strictly binary (max 2 buttons per row)
   const rows: InlineKeyboardButton[][] = [
     [
-      inlineButton(filter === 'pending' ? '• Pending •' : 'Pending', 'adm:rcl:p:1'),
-      inlineButton(filter === 'approved' ? '• Approved •' : 'Approved', 'adm:rcl:a:1'),
-      inlineButton(filter === 'rejected' ? '• Rejected •' : 'Rejected', 'adm:rcl:r:1'),
+      flt('pending', tr('receipt_filter_pending'), 'p'),
+      flt('approved', tr('receipt_filter_approved'), 'a'),
     ],
+    [flt('rejected', tr('receipt_filter_rejected'), 'r'), flt('all', tr('btn_filter_all'), 'x')],
   ];
   for (const r of page.items) {
     const icon = r.status === 'approved' ? '✅' : r.status === 'rejected' ? '❌' : '⏳';
@@ -568,6 +604,9 @@ export function renderAdminReceiptDetail(
     note: receipt.reviewNote ?? '—',
   });
   const rows: InlineKeyboardButton[][] = [];
+  if (receipt.fileId) {
+    rows.push([inlineButton(tr('btn_receipt_view_media'), `adm:rcimg:${receipt.id}`)]);
+  }
   if (receipt.status === 'pending') {
     rows.push([
       inlineButton(tr('btn_receipt_approve'), `adm:rca:${receipt.id}`),
