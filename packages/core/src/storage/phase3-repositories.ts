@@ -5,6 +5,7 @@ export type ChannelStatus = 'active' | 'paused' | 'permissions_error' | 'archive
 export type PublishMode = 'auto' | 'manual';
 export type WritingStyle = 'concise' | 'detailed' | 'news' | 'casual' | 'formal';
 export type MediaMode = 'auto' | 'photo_only' | 'text_only';
+export type QaTriggerMode = 'reply' | 'mention';
 
 export interface ChannelContentConfig {
   topics: string[];
@@ -19,6 +20,11 @@ export interface ChannelContentConfig {
   mediaMode: MediaMode;
   blockedKeywords: string[];
   qaEnabled: boolean;
+  qaTriggerMode: QaTriggerMode;
+  qaCooldownSec: number;
+  qaMaxAnswerWords: number;
+  qaOnlyTrackedPosts: boolean;
+  qaSystemPrompt: string | null;
   preferredModelId: string | null;
   preferPrivateAi: boolean;
 }
@@ -36,6 +42,11 @@ export const DEFAULT_CONTENT_CONFIG: ChannelContentConfig = {
   mediaMode: 'auto',
   blockedKeywords: [],
   qaEnabled: false,
+  qaTriggerMode: 'reply',
+  qaCooldownSec: 30,
+  qaMaxAnswerWords: 150,
+  qaOnlyTrackedPosts: false,
+  qaSystemPrompt: null,
   preferredModelId: null,
   preferPrivateAi: true,
 };
@@ -54,6 +65,10 @@ export function normalizeContentConfig(raw: unknown): ChannelContentConfig {
     obj.mediaMode === 'auto' || obj.mediaMode === 'photo_only' || obj.mediaMode === 'text_only'
       ? obj.mediaMode
       : DEFAULT_CONTENT_CONFIG.mediaMode;
+  const qaTriggerMode: QaTriggerMode =
+    obj.qaTriggerMode === 'reply' || obj.qaTriggerMode === 'mention'
+      ? obj.qaTriggerMode
+      : DEFAULT_CONTENT_CONFIG.qaTriggerMode;
   return {
     topics: Array.isArray(obj.topics)
       ? obj.topics.filter((x): x is string => typeof x === 'string')
@@ -87,6 +102,23 @@ export function normalizeContentConfig(raw: unknown): ChannelContentConfig {
       : [],
     qaEnabled:
       typeof obj.qaEnabled === 'boolean' ? obj.qaEnabled : DEFAULT_CONTENT_CONFIG.qaEnabled,
+    qaTriggerMode,
+    qaCooldownSec:
+      typeof obj.qaCooldownSec === 'number' && Number.isFinite(obj.qaCooldownSec)
+        ? Math.min(3600, Math.max(5, Math.round(obj.qaCooldownSec)))
+        : DEFAULT_CONTENT_CONFIG.qaCooldownSec,
+    qaMaxAnswerWords:
+      typeof obj.qaMaxAnswerWords === 'number' && Number.isFinite(obj.qaMaxAnswerWords)
+        ? Math.min(600, Math.max(30, Math.round(obj.qaMaxAnswerWords)))
+        : DEFAULT_CONTENT_CONFIG.qaMaxAnswerWords,
+    qaOnlyTrackedPosts:
+      typeof obj.qaOnlyTrackedPosts === 'boolean'
+        ? obj.qaOnlyTrackedPosts
+        : DEFAULT_CONTENT_CONFIG.qaOnlyTrackedPosts,
+    qaSystemPrompt:
+      typeof obj.qaSystemPrompt === 'string' && obj.qaSystemPrompt.trim()
+        ? obj.qaSystemPrompt.trim().slice(0, 1000)
+        : null,
     preferredModelId:
       typeof obj.preferredModelId === 'string' && obj.preferredModelId.trim()
         ? obj.preferredModelId.trim().slice(0, 140)

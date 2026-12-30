@@ -317,6 +317,63 @@ describe.skipIf(!PG_URL)('PostgreSQL driver contract (Phase 0 + Phase 1)', () =>
       await aiApp.posts.markPublished(createdPost.post.id, 77701);
       const foundByTg = await aiApp.posts.getByChannelAndTelegramMessageId(reg.channel.id, 77701);
       expect(foundByTg?.id).toBe(createdPost.post.id);
+
+      // Phase 7: Discussion-Group Q&A atomic deduplication, 10-way claimForProcessing race & multi-turn lookup
+      const qaIns1 = await aiApp.qaInteractions.createPendingIfAbsent({
+        channelId: reg.channel.id,
+        discussionChatId: -100888999,
+        threadRootMsgId: 4001,
+        channelMessageId: 77701,
+        postId: createdPost.post.id,
+        askerUserId: 9001,
+        askerName: '@pg_reader',
+        questionMessageId: 4002,
+        questionText: 'How does PostgreSQL 16 locking work here?',
+        fallbackPostText: null,
+      });
+      expect(qaIns1.created).toBe(true);
+
+      const qaInsDup = await aiApp.qaInteractions.createPendingIfAbsent({
+        channelId: reg.channel.id,
+        discussionChatId: -100888999,
+        threadRootMsgId: 4001,
+        channelMessageId: 77701,
+        postId: createdPost.post.id,
+        askerUserId: 9001,
+        askerName: '@pg_reader',
+        questionMessageId: 4002,
+        questionText: 'Duplicate update',
+        fallbackPostText: null,
+      });
+      expect(qaInsDup.created).toBe(false);
+      expect(qaInsDup.interaction.id).toBe(qaIns1.interaction.id);
+
+      const qaClaimRace = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          aiApp.qaInteractions.claimForProcessing(qaIns1.interaction.id),
+        ),
+      );
+      expect(qaClaimRace.filter((r) => r !== null)).toHaveLength(1);
+      expect(qaClaimRace.filter((r) => r === null)).toHaveLength(9);
+
+      await aiApp.qaInteractions.saveGeneratedAnswer(qaIns1.interaction.id, {
+        answerHtml: '<b>PG16:</b> Single-statement atomic UPDATE RETURNING prevents races.',
+        aiProviderId: pgProv.id,
+        aiModelId: 'deepseek-chat:free',
+        latencyMs: 120,
+      });
+      await aiApp.qaInteractions.markAnswered(qaIns1.interaction.id, 4003);
+
+      const byReply = await aiApp.qaInteractions.getByBotReplyMessage(-100888999, 4003);
+      expect(byReply?.id).toBe(qaIns1.interaction.id);
+      const threadHist = await aiApp.qaInteractions.listRecentAnsweredInThread(
+        -100888999,
+        4001,
+        999999,
+        3,
+      );
+      expect(threadHist).toHaveLength(1);
+      expect(threadHist[0]?.answerHtml).toContain('Single-statement atomic');
     } finally {
       await db.close();
     }

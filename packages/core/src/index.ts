@@ -48,6 +48,7 @@ export {
   PipelineBotHandlers,
   type PipelineHandlerDeps,
 } from './bot/pipeline-handlers.js';
+export { QaBotHandlers, type QaHandlerDeps } from './bot/qa-handlers.js';
 export { type BotContext, BotRouter } from './bot/router.js';
 export {
   parseConfigPatchInput,
@@ -163,6 +164,21 @@ export type {
   SqlValue,
 } from './ports.js';
 export {
+  type ChannelForwardOrigin,
+  countMeaningfulChars,
+  type ExtractedQuestion,
+  extractChannelForwardOrigin,
+  extractQuestionText,
+  formatAskerName,
+  TELEGRAM_SERVICE_USER_ID,
+} from './qa/message-parser.js';
+export {
+  type BuiltQaPrompt,
+  buildQaPrompt,
+  type QaPromptInput,
+  sanitizeQaAnswerHtml,
+} from './qa/prompts.js';
+export {
   decodeBase64Url,
   encodeBase64Url,
   encodeHex,
@@ -213,6 +229,14 @@ export {
   type EvaluatedPromo,
   PromoService,
 } from './services/promos.js';
+export {
+  type ChannelQaDashboard,
+  type DiscussionGroupStatus,
+  type QaDryRunResult,
+  type QaIngressResult,
+  type QaProcessResult,
+  QaService,
+} from './services/qa.js';
 export {
   type ReferralConfig,
   ReferralService,
@@ -306,6 +330,7 @@ export {
   type MediaMode,
   normalizeContentConfig,
   type PublishMode,
+  type QaTriggerMode,
   type WritingStyle,
 } from './storage/phase3-repositories.js';
 export {
@@ -335,6 +360,13 @@ export {
   PostRepository,
   type PostStatus,
 } from './storage/phase6-repositories.js';
+export {
+  type CreateQaInteractionInput,
+  type QaChannelStats,
+  type QaInteraction,
+  QaInteractionRepository,
+  type QaInteractionStatus,
+} from './storage/phase7-repositories.js';
 export { rewritePlaceholders } from './storage/placeholders.js';
 export {
   type AuditEntry,

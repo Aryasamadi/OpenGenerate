@@ -704,6 +704,57 @@ export const fa: MessageCatalog = {
   pip_e2e_pass: '✅ تأیید برای انتشار / صف بررسی',
   pip_e2e_filter: '🚫 فیلتر خواهد شد',
 
+  // Phase 7 — Linked Discussion-Group AI Q&A
+  btn_ch_qa_hub: '💬 پرسش‌وپاسخ گروه',
+  qa_hub_title: '💬 <b>پرسش‌وپاسخ هوشمند گروه بحث</b> — {title}',
+  qa_hub_body:
+    '• وضعیت: <b>{status}</b> · دسترسی پلن: {planAccess}\n' +
+    '• گروه متصل: <code>{linkedGroup}</code>\n' +
+    '• سهمیه امروز: <code>{usedToday} / {limitToday}</code> · حالت فعال‌سازی: <b>{trigger}</b>\n' +
+    '• فاصله هر کاربر: <code>{cooldown}s</code> · سقف پاسخ: <code>{maxWords} کلمه</code> · دامنه: <b>{scope}</b>\n' +
+    '• دستورالعمل اختصاصی: {customPrompt}\n' +
+    '• <b>۲۴ ساعت اخیر:</b> <code>{ans24}</code> پاسخ‌داده‌شده · <code>{fail24}</code> خطا · میانگین <code>{lat24}ms</code>\n' +
+    '• <b>۷ روز اخیر:</b> <code>{ans7}</code> پاسخ موفق (از <code>{tot7}</code> درخواست)\n\n' +
+    '<i>نکته: ربات را در گروه بحث متصل ادمین کنید (یا Group Privacy را در @BotFather غیرفعال کنید) تا ریپلای کاربران روی پست‌ها را دریافت کند.</i>',
+  qa_status_on: '🟢 فعال',
+  qa_status_off: '🔴 غیرفعال',
+  qa_plan_ok: '✅ فعال در پلن',
+  qa_plan_locked: '🔒 نیازمند ارتقای پلن',
+  qa_trigger_reply: 'همه ریپلای‌های پست',
+  qa_trigger_mention: 'منشن / /ask / علامت ؟',
+  qa_scope_all: 'همه پست‌های کانال',
+  qa_scope_tracked: 'فقط پست‌های OpenGenerate',
+  btn_qa_enable: '🟢 فعال‌سازی Q&A',
+  btn_qa_disable: '🔴 غیرفعال‌سازی Q&A',
+  btn_qa_check_group: '🔍 بررسی دسترسی گروه',
+  btn_qa_mode: '🎯 حالت: {mode}',
+  btn_qa_cooldown: '⏱️ کول‌داون: {sec}s',
+  btn_qa_maxwords: '📏 سقف: {words} کلمه',
+  btn_qa_scope: '📌 دامنه: {scope}',
+  btn_qa_prompt: '📝 دستورالعمل Q&A',
+  btn_qa_test: '🧪 تست پرسش‌وپاسخ',
+  btn_qa_history: '📜 تاریخچه Q&A',
+  qa_toggled_on: '✅ پرسش‌وپاسخ گروه بحث فعال شد!',
+  qa_toggled_off: 'پرسش‌وپاسخ گروه بحث غیرفعال شد.',
+  qa_group_ok_banner:
+    '✅ <b>دسترسی گروه بحث تایید شد</b> ({group})\n• عضویت ربات: ✅ · مجوز ارسال: ✅ · ادمین: {admin}',
+  qa_group_warn_banner: '⚠️ <b>نتیجه بررسی گروه بحث</b>\n• خطا: {error}',
+  qa_prompt_prompt:
+    '📝 <b>دستورالعمل اختصاصی Q&amp;A</b> — {title}\n\nقوانین، لحن یا محدودیت‌های پاسخ‌گویی ربات در گروه بحث را بفرستید (حداکثر ۱۰۰۰ کاراکتر) یا <code>clear</code> ارسال کنید:',
+  qa_prompt_saved: '✅ دستورالعمل Q&A ذخیره شد.',
+  qa_test_prompt:
+    '🧪 <b>تست آزمایشی پرسش‌وپاسخ</b> — {title}\n\nیک سوال نمونه درباره آخرین پست کانال بفرستید تا پاسخ هوش مصنوعی فقط اینجا پیش‌نمایش شود (بدون ارسال در گروه):',
+  qa_test_result_title: '🧪 <b>پیش‌نمایش تست Q&amp;A</b> — {title}',
+  qa_test_result_meta:
+    '• پست: <b>{postTitle}</b>\n' +
+    '• سوال: <i>{question}</i>\n' +
+    '• ارائه‌دهنده: <b>{provider}</b> · مدل: <code>{model}</code> · تأخیر: <code>{latencyMs} ms</code>\n\n' +
+    '——— <b>پیش‌نمایش پاسخ ربات</b> ———\n',
+  qa_history_title: '📜 <b>تاریخچه پرسش‌وپاسخ گروه</b> — {title}',
+  qa_history_summary: 'کل تعاملات: <code>{total}</code> (صفحه {page}/{totalPages})',
+  qa_history_empty:
+    'هنوز تعامل پرسش‌وپاسخی ثبت نشده است. پس از فعال‌سازی، در گروه بحث روی یک پست ریپلای بزنید.',
+
   banned_notice: '⛔ حساب کاربری شما مسدود شده است.\n{reason}',
   banned_no_reason: 'در صورت اشتباه با پشتیبانی تماس بگیرید.',
   dialog_cancelled: 'عملیات لغو شد.',

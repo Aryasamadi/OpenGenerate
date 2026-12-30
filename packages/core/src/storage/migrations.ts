@@ -678,6 +678,45 @@ export const migrations: Migration[] = [
       ),
     ],
   },
+  {
+    id: '0008_phase7_discussion_qa',
+    steps: [
+      createTable(
+        table(
+          'qa_interactions',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('channel_id').notNull(),
+            col.integer('discussion_chat_id').notNull(),
+            col.integer('thread_root_msg_id').notNull(),
+            col.integer('channel_message_id'),
+            col.integer('post_id'),
+            col.integer('asker_user_id').notNull(),
+            col.text('asker_name'),
+            col.integer('question_message_id').notNull(),
+            col.text('question_text').notNull(),
+            col.text('fallback_post_text'),
+            col.integer('bot_reply_message_id'),
+            col.text('answer_html'),
+            col.text('status').notNull().default('pending'), // pending | processing | answered | failed | quota_exceeded | skipped
+            col.integer('ai_provider_id'),
+            col.text('ai_model_id'),
+            col.integer('latency_ms').notNull().default(0),
+            col.text('error_message'),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            uniqueIndex('uq_qa_chat_question', ['discussion_chat_id', 'question_message_id']),
+            index('idx_qa_channel_created', ['channel_id', 'created_at']),
+            index('idx_qa_bot_reply', ['discussion_chat_id', 'bot_reply_message_id']),
+            index('idx_qa_thread', ['discussion_chat_id', 'thread_root_msg_id', 'id']),
+            index('idx_qa_created', ['created_at']),
+          ],
+        ),
+      ),
+    ],
+  },
 ];
 
 /** Fold migrations into the current schema. Throws on inconsistent history. */

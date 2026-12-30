@@ -495,6 +495,13 @@ export class ChannelService {
     if (patch.aiPrompt !== undefined && patch.aiPrompt !== null && patch.aiPrompt.length > 1500) {
       throw new DomainError('VALIDATION', 'AI instructions cannot exceed 1500 characters.');
     }
+    if (
+      patch.qaSystemPrompt !== undefined &&
+      patch.qaSystemPrompt !== null &&
+      patch.qaSystemPrompt.length > 1000
+    ) {
+      throw new DomainError('VALIDATION', 'Q&A instructions cannot exceed 1000 characters.');
+    }
     if (patch.qaEnabled === true) {
       const ent = await this.plans.getUserEntitlements(channel.ownerUserId);
       if (!ent.plan.allowDiscussionQa) {
@@ -522,6 +529,10 @@ export class ChannelService {
         patch.aiPrompt !== undefined
           ? patch.aiPrompt?.trim() || null
           : channel.contentConfig.aiPrompt,
+      qaSystemPrompt:
+        patch.qaSystemPrompt !== undefined
+          ? patch.qaSystemPrompt?.trim() || null
+          : channel.contentConfig.qaSystemPrompt,
       topics:
         patch.topics !== undefined
           ? patch.topics

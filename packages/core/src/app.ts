@@ -13,6 +13,7 @@ import { PipelineService } from './services/pipeline.js';
 import { PlanService } from './services/plans.js';
 import { PlatformSettingsService } from './services/platform-settings.js';
 import { PromoService } from './services/promos.js';
+import { QaService } from './services/qa.js';
 import { ReferralService } from './services/referrals.js';
 import { SourceService } from './services/sources.js';
 import { SupportService } from './services/support.js';
@@ -42,6 +43,7 @@ import {
   AiUsageRepository,
 } from './storage/phase5-repositories.js';
 import { PostRepository } from './storage/phase6-repositories.js';
+import { QaInteractionRepository } from './storage/phase7-repositories.js';
 import {
   AuditRepository,
   SettingsRepository,
@@ -91,6 +93,8 @@ export interface OpenGenerateApp {
   readonly ai: AiService;
   readonly posts: PostRepository;
   readonly pipeline: PipelineService;
+  readonly qaInteractions: QaInteractionRepository;
+  readonly qa: QaService;
   /** Process one Telegram Update (idempotent by update_id). */
   handleUpdate(update: Update): Promise<{ deduplicated: boolean }>;
   /** Process one bounded batch of due background jobs. */
@@ -99,7 +103,7 @@ export interface OpenGenerateApp {
   scheduleDueSources(limit?: number): Promise<number>;
   /** Enqueue pending AI content processing & due post publishing jobs. */
   schedulePipeline(limit?: number): Promise<{ processJobs: number; publishJobs: number }>;
-  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs, tokens, stale items & AI logs). */
+  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs, tokens, stale items, AI logs & Q&A history). */
   scheduleMaintenance(): Promise<void>;
 }
 
@@ -139,6 +143,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
   const aiUsageRepo = new AiUsageRepository(deps.db, clock);
 
   const posts = new PostRepository(deps.db, clock);
+  const qaInteractions = new QaInteractionRepository(deps.db, clock);
 
   const jobs = new JobQueue(deps.db, clock, deps.kicker);
   const runner = new JobRunner(jobs, clock, logger);
@@ -235,6 +240,22 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     platformSettings,
     sources,
   );
+  const qa = new QaService(
+    qaInteractions,
+    channelRepo,
+    posts,
+    contentItems,
+    users,
+    audit,
+    jobs,
+    kv,
+    deps.api,
+    clock,
+    logger,
+    ai,
+    plans,
+    platformSettings,
+  );
 
   // Built-in system & content pipeline jobs
   runner.register('system.ping', async (payload, { job }) => {
@@ -282,6 +303,15 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     await pipeline.publishPost(postId);
   });
 
+  runner.register('qa.answer', async (payload) => {
+    const interactionId =
+      payload && typeof payload === 'object' && 'interactionId' in payload
+        ? Number((payload as { interactionId: unknown }).interactionId)
+        : 0;
+    if (!Number.isSafeInteger(interactionId) || interactionId <= 0) return;
+    await qa.processInteraction(interactionId);
+  });
+
   runner.register('system.maintenance', async () => {
     const prunedUpdates = await dedupe.pruneOlderThan(7 * 86400);
     const prunedJobs = await jobs.purgeFinished(14 * 86400);
@@ -290,6 +320,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     const prunedTokens = await channels.pruneExpiredTokens();
     const prunedItems = await sources.pruneStaleItems();
     const prunedAiLogs = await ai.pruneOldUsageLogs();
+    const prunedQaLogs = await qa.pruneOldInteractions();
     logger.info('system.maintenance.completed', {
       prunedUpdates,
       prunedJobs,
@@ -298,6 +329,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
       prunedTokens,
       prunedItems,
       prunedAiLogs,
+      prunedQaLogs,
     });
   });
 
@@ -324,6 +356,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     sources,
     ai,
     pipeline,
+    qa,
   });
 
   return {
@@ -350,6 +383,8 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     ai,
     posts,
     pipeline,
+    qaInteractions,
+    qa,
 
     async handleUpdate(update: Update): Promise<{ deduplicated: boolean }> {
       if (typeof update.update_id === 'number') {

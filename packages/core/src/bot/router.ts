@@ -24,6 +24,7 @@ import type { PipelineService } from '../services/pipeline.js';
 import type { PlanService } from '../services/plans.js';
 import type { PlatformSettingsService } from '../services/platform-settings.js';
 import type { PromoService } from '../services/promos.js';
+import type { QaService } from '../services/qa.js';
 import type { ReferralService } from '../services/referrals.js';
 import type { SourceService } from '../services/sources.js';
 import type { SupportService } from '../services/support.js';
@@ -40,6 +41,7 @@ import { ChannelBotHandlers, extractForwardedChannelId } from './channel-handler
 import { type DialogState, DialogStore } from './dialog.js';
 import { inlineButton, PanelManager, type ScreenView } from './panel.js';
 import { PipelineBotHandlers } from './pipeline-handlers.js';
+import { QaBotHandlers } from './qa-handlers.js';
 import {
   decodeTicketFilter,
   decodeUserFilter,
@@ -95,6 +97,7 @@ export interface BotContext {
   sources: SourceService;
   ai: AiService;
   pipeline: PipelineService;
+  qa: QaService;
 }
 
 export class BotRouter {
@@ -105,6 +108,7 @@ export class BotRouter {
   private readonly sourceHandlers: SourceBotHandlers;
   private readonly aiHandlers: AiBotHandlers;
   private readonly pipelineHandlers: PipelineBotHandlers;
+  private readonly qaHandlers: QaBotHandlers;
 
   constructor(private readonly ctx: BotContext) {
     this.panel = new PanelManager(ctx.api, ctx.users, ctx.logger);
@@ -152,6 +156,11 @@ export class BotRouter {
       dialogs: this.dialogs,
       pipeline: ctx.pipeline,
     });
+    this.qaHandlers = new QaBotHandlers({
+      dialogs: this.dialogs,
+      channels: ctx.channels,
+      qa: ctx.qa,
+    });
   }
 
   async handlePreCheckoutQuery(query: PreCheckoutQuery): Promise<void> {
@@ -163,6 +172,10 @@ export class BotRouter {
   }
 
   async handleMessage(message: Message): Promise<void> {
+    if (message.chat.type === 'supergroup' || message.chat.type === 'group') {
+      await this.ctx.qa.handleGroupMessage(message);
+      return;
+    }
     if (message.chat.type !== 'private' || !message.from || message.from.is_bot) return;
 
     const user = await this.syncUser(message.from);
@@ -412,6 +425,7 @@ export class BotRouter {
           parts[1] === 'bs' ||
           parts[1] === 'ma')) ||
       (route === 'pip' && parts[1] === 'ed') ||
+      (route === 'qa' && (parts[1] === 'pr' || parts[1] === 'tst')) ||
       ((route === 'adm' || route === 'admin') &&
         (parts[1] === 'us' ||
           parts[1] === 'ub' ||
@@ -475,6 +489,13 @@ export class BotRouter {
         }
         case 'pip': {
           const res = await this.pipelineHandlers.handleCallback(user, parts, tr);
+          view = res.view;
+          toast = res.toast;
+          alert = res.alert ?? false;
+          break;
+        }
+        case 'qa': {
+          const res = await this.qaHandlers.handleCallback(user, parts, tr);
           view = res.view;
           toast = res.toast;
           alert = res.alert ?? false;
@@ -908,6 +929,11 @@ export class BotRouter {
       const pipView = await this.pipelineHandlers.handleDialogInput(user, message, dialog, tr);
       if (pipView) {
         await this.panel.render(user, chatId, pipView, { mode: 'fresh' });
+        return;
+      }
+      const qaView = await this.qaHandlers.handleDialogInput(user, message, dialog, tr);
+      if (qaView) {
+        await this.panel.render(user, chatId, qaView, { mode: 'fresh' });
         return;
       }
 

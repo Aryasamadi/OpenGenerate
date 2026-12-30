@@ -84,12 +84,18 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
               return async (params?: Record<string, unknown>) => {
                 apiCalls.push({ method: prop, params });
                 if (prop === 'sendMessage') return { message_id: nextMsgId++ };
-                if (prop === 'getMe') return { id: 999, is_bot: true, first_name: 'OG' };
+                if (prop === 'getMe') {
+                  return { id: 999, is_bot: true, first_name: 'OG', username: 'og_isolate_bot' };
+                }
                 if (prop === 'getChat') {
+                  if (Number(params?.chat_id) === -100777888) {
+                    return { id: -100777888, type: 'supergroup', title: 'Isolate Comments' };
+                  }
                   return {
                     id: Number(params?.chat_id ?? -100555666),
                     type: 'channel',
                     title: 'Isolate Channel',
+                    linked_chat_id: -100777888,
                   };
                 }
                 if (prop === 'getChatMember') {
@@ -156,6 +162,23 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
             url ===
             'https://serverless-gem.example.com/v1beta/models/gemini-2.5-flash:generateContent'
           ) {
+            const rawBody =
+              init && 'body' in init && typeof (init as { body?: unknown }).body === 'string'
+                ? (init as { body: string }).body
+                : '';
+            const isQaCall = rawBody.includes('<user_question>');
+            const replyText = isQaCall
+              ? '<b>Isolate Q&amp;A Answer:</b> Parsed and answered completely inside stripped V8 isolate!'
+              : JSON.stringify({
+                  title: 'Isolate Published Headline',
+                  body: 'Processed and published completely inside stripped V8 isolate.',
+                  summary: 'Isolate E2E summary.',
+                  category: 'Serverless',
+                  hashtags: ['OpenGenerate'],
+                  relevance_score: 95,
+                  is_ad: false,
+                  ad_reason: null,
+                });
             return {
               status: 200,
               ok: true,
@@ -166,20 +189,7 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
                   candidates: [
                     {
                       content: {
-                        parts: [
-                          {
-                            text: JSON.stringify({
-                              title: 'Isolate Published Headline',
-                              body: 'Processed and published completely inside stripped V8 isolate.',
-                              summary: 'Isolate E2E summary.',
-                              category: 'Serverless',
-                              hashtags: ['OpenGenerate'],
-                              relevance_score: 95,
-                              is_ad: false,
-                              ad_reason: null,
-                            }),
-                          },
-                        ],
+                        parts: [{ text: replyText }],
                       },
                       finishReason: 'STOP',
                     },
@@ -247,6 +257,10 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
           tickJobs: (opts?: unknown) => Promise<{ completed: number }>;
           scheduleDueSources: () => Promise<number>;
           schedulePipeline: () => Promise<{ processJobs: number; publishJobs: number }>;
+          plans: {
+            listPublicPlans: () => Promise<Array<{ id: number; slug: string }>>;
+            activatePlanForUser: (uid: number, planId: number) => Promise<unknown>;
+          };
           channels: {
             registerChannel: (uid: number, chatId: number) => Promise<{ channel: { id: number } }>;
             updatePublishingSettings: (
@@ -254,6 +268,7 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
               cid: number,
               patch: unknown,
             ) => Promise<unknown>;
+            updateContentConfig: (uid: number, cid: number, patch: unknown) => Promise<unknown>;
           };
           sources: {
             createSource: (uid: number, cid: number, input: unknown) => Promise<{ id: number }>;
@@ -278,8 +293,17 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
               cid: number,
               filter: string,
             ) => Promise<{
-              page: { total: number; items: Array<{ status: string; title: string }> };
+              page: {
+                total: number;
+                items: Array<{ status: string; title: string; telegramMessageId: number | null }>;
+              };
             }>;
+          };
+          qa: {
+            listChannelQaHistory: (
+              uid: number,
+              cid: number,
+            ) => Promise<{ page: { total: number; items: Array<{ status: string }> } }>;
           };
         };
       };
@@ -493,13 +517,57 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       const published = await app.pipeline.listChannelPosts(99, regCh.channel.id, 'published');
       expect(published.page.total).toBe(1);
       expect(published.page.items[0]?.title).toBe('Isolate Published Headline');
+      const publishedTgMsgId = published.page.items[0]!.telegramMessageId!;
+      expect(publishedTgMsgId).toBeGreaterThan(0);
       expect(
         apiCalls.some(
           (c) => c.method === 'sendMessage' && Number(c.params?.chat_id) === -100555666,
         ),
       ).toBe(true);
 
-      // Verify schema.js contains all Phase 1–6 tables and zero foreign keys
+      // 9. Phase 7: Linked Discussion-Group AI Q&A inside the stripped V8 isolate!
+      const proPlan = (await app.plans.listPublicPlans()).find((p) => p.slug === 'pro')!;
+      await app.plans.activatePlanForUser(99, proPlan.id);
+      await app.channels.updateContentConfig(99, regCh.channel.id, { qaEnabled: true });
+
+      await app.handleUpdate({
+        update_id: 14,
+        message: {
+          message_id: 7002,
+          date: 1_700_000_010,
+          chat: { id: -100777888, type: 'supergroup', title: 'Isolate Comments' },
+          from: { id: 5050, is_bot: false, first_name: 'Reader', username: 'sv_reader' },
+          text: 'How did this run without Node globals?',
+          reply_to_message: {
+            message_id: 7001,
+            date: 1_700_000_009,
+            chat: { id: -100777888, type: 'supergroup', title: 'Isolate Comments' },
+            is_automatic_forward: true,
+            forward_origin: {
+              type: 'channel',
+              date: 1_700_000_009,
+              chat: { id: -100555666, type: 'channel', title: 'Isolate Channel' },
+              message_id: publishedTgMsgId,
+            },
+            text: 'Isolate Published Headline',
+          },
+        },
+      });
+      const qaTick = await app.tickJobs({ batchSize: 10, leaseSeconds: 90 });
+      expect(qaTick.completed).toBeGreaterThanOrEqual(1);
+      expect(
+        apiCalls.some(
+          (c) =>
+            c.method === 'sendMessage' &&
+            Number(c.params?.chat_id) === -100777888 &&
+            String(c.params?.text ?? '').includes('Isolate Q&amp;A Answer'),
+        ),
+      ).toBe(true);
+      const qaHist = await app.qa.listChannelQaHistory(99, regCh.channel.id);
+      expect(qaHist.page.total).toBe(1);
+      expect(qaHist.page.items[0]?.status).toBe('answered');
+
+      // Verify schema.js contains all Phase 1–7 tables and zero foreign keys
       const tgSchema = readFileSync(join(outDir, 'tgcloud/schema.js'), 'utf8');
       expect(tgSchema).toContain("export const supportTickets = table('support_tickets'");
       expect(tgSchema).toContain("export const mandatoryChannels = table('mandatory_channels'");
@@ -516,6 +584,7 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       expect(tgSchema).toContain("export const aiModels = table('ai_models'");
       expect(tgSchema).toContain("export const aiUsageLogs = table('ai_usage_logs'");
       expect(tgSchema).toContain("export const posts = table('posts'");
+      expect(tgSchema).toContain("export const qaInteractions = table('qa_interactions'");
       expect(tgSchema).not.toContain('.references(');
 
       rawDb.close();

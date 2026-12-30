@@ -720,6 +720,57 @@ export const en = {
   pip_e2e_pass: '✅ Would Publish / Queue',
   pip_e2e_filter: '🚫 Would Be Filtered Out',
 
+  // Phase 7 — Linked Discussion-Group AI Q&A
+  btn_ch_qa_hub: '💬 Discussion Q&A',
+  qa_hub_title: '💬 <b>Discussion-Group AI Q&amp;A</b> — {title}',
+  qa_hub_body:
+    '• Status: <b>{status}</b> · Plan Access: {planAccess}\n' +
+    '• Linked Group: <code>{linkedGroup}</code>\n' +
+    '• Today Quota: <code>{usedToday} / {limitToday}</code> · Trigger: <b>{trigger}</b>\n' +
+    '• Cooldown: <code>{cooldown}s</code> · Max Length: <code>{maxWords}w</code> · Scope: <b>{scope}</b>\n' +
+    '• Custom Instructions: {customPrompt}\n' +
+    '• <b>Last 24h:</b> <code>{ans24}</code> answered · <code>{fail24}</code> failed · avg <code>{lat24}ms</code>\n' +
+    '• <b>Last 7d:</b> <code>{ans7}</code> answered (<code>{tot7}</code> total)\n\n' +
+    '<i>Tip: Add this bot as an administrator in the linked discussion group (or disable Group Privacy in @BotFather) so it can see post replies.</i>',
+  qa_status_on: '🟢 Enabled',
+  qa_status_off: '🔴 Disabled',
+  qa_plan_ok: '✅ Included',
+  qa_plan_locked: '🔒 Upgrade Required',
+  qa_trigger_reply: 'All Post Replies',
+  qa_trigger_mention: 'Mention /ask or ?',
+  qa_scope_all: 'All Channel Posts',
+  qa_scope_tracked: 'OpenGenerate Posts Only',
+  btn_qa_enable: '🟢 Enable Q&A',
+  btn_qa_disable: '🔴 Disable Q&A',
+  btn_qa_check_group: '🔍 Check Group Access',
+  btn_qa_mode: '🎯 Mode: {mode}',
+  btn_qa_cooldown: '⏱️ Cooldown: {sec}s',
+  btn_qa_maxwords: '📏 Max: {words}w',
+  btn_qa_scope: '📌 Scope: {scope}',
+  btn_qa_prompt: '📝 Q&A Instructions',
+  btn_qa_test: '🧪 Test Q&A',
+  btn_qa_history: '📜 Q&A History',
+  qa_toggled_on: '✅ Discussion Q&A enabled!',
+  qa_toggled_off: 'Discussion Q&A disabled.',
+  qa_group_ok_banner:
+    '✅ <b>Discussion Group Access OK</b> ({group})\n• Bot in group: ✅ · Can send: ✅ · Admin: {admin}',
+  qa_group_warn_banner: '⚠️ <b>Discussion Group Check</b>\n• Issue: {error}',
+  qa_prompt_prompt:
+    '📝 <b>Custom Q&amp;A Instructions</b> — {title}\n\nSend channel-specific Q&amp;A guidelines (tone, boundaries, disclaimer — max 1000 chars) or send <code>clear</code>:',
+  qa_prompt_saved: '✅ Q&A instructions updated.',
+  qa_test_prompt:
+    '🧪 <b>Dry-Run Q&amp;A Test</b> — {title}\n\nSend a sample reader question about your latest post. The AI answer will be previewed here without posting to your discussion group:',
+  qa_test_result_title: '🧪 <b>Q&amp;A Dry-Run Preview</b> — {title}',
+  qa_test_result_meta:
+    '• Post: <b>{postTitle}</b>\n' +
+    '• Question: <i>{question}</i>\n' +
+    '• Provider: <b>{provider}</b> · Model: <code>{model}</code> · Latency: <code>{latencyMs} ms</code>\n\n' +
+    '——— <b>AI Reply Preview</b> ———\n',
+  qa_history_title: '📜 <b>Discussion Q&amp;A History</b> — {title}',
+  qa_history_summary: 'Total: <code>{total}</code> (Page {page}/{totalPages})',
+  qa_history_empty:
+    'No discussion Q&amp;A interactions yet. Enable Q&amp;A and reply to a channel post in the linked discussion group to test it live.',
+
   // Guards & errors
   banned_notice: '⛔ Your account has been suspended.\n{reason}',
   banned_no_reason: 'Contact support if you believe this is a mistake.',
