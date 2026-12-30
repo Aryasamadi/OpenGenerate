@@ -377,6 +377,114 @@ export const en = {
     '💰 <b>Adjust Wallet for User</b> <code>{id}</code>\n\nSend <code>DELTA | NOTE</code> (e.g. <code>+100 | Welcome bonus</code> or <code>-50 | Correction</code>):',
   admin_wallet_adjusted: '✅ Wallet balance updated (New balance: {balance} ⭐).',
 
+  // Phase 3 — Multi-Channel Management, Verification, Config & Ownership Transfer/Recovery
+  channels_title: '📢 <b>My Channels</b>',
+  channels_summary: 'Active Channels: <code>{used} / {limit}</code> (Page {page}/{totalPages})',
+  channels_empty: 'You have not registered any Telegram channels yet.',
+  btn_ch_add: '➕ Register Channel',
+  btn_ch_claim: '🔑 Claim Token',
+  btn_ch_recover: '🛡️ Creator Recovery',
+  ch_register_prompt:
+    '➕ <b>Register a Telegram Channel</b>\n\n' +
+    '1. Add this bot as an <b>Administrator</b> in your channel with <b>Post Messages</b> permission.\n' +
+    '2. Forward any message from that channel here, OR send its <code>@username</code> / numeric <code>-100...</code> ID:',
+  ch_registered_ok: '✅ Channel <b>{title}</b> verified and registered!',
+  ch_restored_ok: '✅ Channel <b>{title}</b> restored and re-verified!',
+  ch_status_active: '🟢 Active',
+  ch_status_paused: '⏸️ Paused',
+  ch_status_error: '⚠️ Permissions Error',
+  ch_status_archived: '🗄️ Archived',
+  ch_detail_body:
+    '📢 <b>{title}</b> ({handle})\n' +
+    '• ID: <code>{chatId}</code> · Status: {status}\n' +
+    '• Bot Rights: Post {canPost} · Edit {canEdit} · Delete {canDelete}\n' +
+    '• Discussion Group: {linked}\n' +
+    '• Publishing: <b>{publishMode}</b> · Lang: <b>{lang}</b> · TZ: <code>{tz}</code>\n' +
+    '• Quiet Hours: <code>{quiet}</code>',
+  ch_perm_error_box: '\n\n⚠️ <b>Permission Issue:</b> {error}',
+  btn_ch_pause: '⏸️ Pause',
+  btn_ch_resume: '▶️ Resume',
+  btn_ch_verify: '🔄 Re-Verify',
+  btn_ch_publishing: '⚙️ Publishing',
+  btn_ch_content: '🧠 Content & AI',
+  btn_ch_transfer: '🔁 Transfer Ownership',
+  btn_ch_archive: '🗑️ Archive',
+  ch_verified_ok: '✅ Permissions verified.',
+  ch_verified_err: '⚠️ Permission check failed — see details.',
+  ch_archived_ok: 'Channel archived.',
+
+  ch_pub_title: '⚙️ <b>Publishing Settings</b> — {title}',
+  ch_pub_body:
+    '• Mode: <b>{publishMode}</b>\n' +
+    '• Language: <b>{lang}</b>\n' +
+    '• Time Zone: <code>{tz}</code>\n' +
+    '• Quiet Hours: <code>{quiet}</code>',
+  publish_mode_auto: 'Automatic',
+  publish_mode_manual: 'Manual Approval',
+  btn_ch_toggle_mode: '🔄 Mode: {mode}',
+  btn_ch_toggle_lang: '🌐 Language: {lang}',
+  btn_ch_set_tz: '🕒 Set Time Zone',
+  btn_ch_set_quiet: '🌙 Set Quiet Hours',
+  ch_tz_prompt:
+    '🕒 <b>Set Channel Time Zone</b>\n\nSend a valid IANA time zone (e.g. <code>Asia/Tehran</code>, <code>UTC</code>, <code>Europe/London</code>):',
+  ch_quiet_prompt:
+    '🌙 <b>Set Quiet Hours</b>\n\nSend <code>START-END</code> in 24h local time (e.g. <code>23-7</code>), or send <code>off</code> to disable:',
+
+  ch_cnt_title: '🧠 <b>Content &amp; AI Settings</b> — {title}',
+  ch_cnt_body:
+    '• Topics: <code>{topics}</code>\n' +
+    '• Style: <b>{style}</b> · Max Words: <code>{maxWords}</code> · Hashtags: <code>{maxHashtags}</code>\n' +
+    '• Ad Filter: {adFilter} · Min Relevance: <code>{minRel}%</code>\n' +
+    '• Discussion Q&amp;A: {qa}\n' +
+    '• Signature: {sig}\n' +
+    '• AI Instructions: {prompt}',
+  btn_ch_topics: '🏷️ Topics',
+  btn_ch_style: '✍️ Style: {style}',
+  btn_ch_adfilter: '🚫 Ad Filter: {state}',
+  btn_ch_qa: '💬 Discussion Q&A: {state}',
+  btn_ch_signature: '🖋️ Signature',
+  btn_ch_prompt: '🤖 AI Prompt',
+  ch_topics_prompt:
+    '🏷️ <b>Set Channel Topics</b>\n\nSend comma-separated topics (e.g. <code>AI, Startups, Tech</code>) or send <code>clear</code>:',
+  ch_signature_prompt:
+    '🖋️ <b>Set Channel Signature</b>\n\nSend Telegram HTML footer text (max 300 chars, e.g. <code>📣 @mychannel</code>) or send <code>clear</code>:',
+  ch_prompt_prompt:
+    '🤖 <b>Set Channel AI Instructions</b>\n\nSend custom prompt instructions (max 1500 chars) or send <code>clear</code>:',
+
+  ch_transfer_issued:
+    '🔁 <b>One-Time Ownership Transfer Token</b>\n\n' +
+    'Channel: <b>{title}</b>\n' +
+    'Token (shown once, valid 15 min):\n<code>{token}</code>\n\n' +
+    'Share this token privately with another Telegram administrator of the channel. They can redeem it via <b>My Channels → Claim Token</b>.',
+  btn_ch_revoke_tokens: '❌ Revoke Active Tokens',
+  ch_tokens_revoked: 'Active ownership tokens revoked.',
+  ch_claim_prompt:
+    '🔑 <b>Claim Channel Ownership</b>\n\nSend your one-time transfer (<code>ogt_...</code>) or recovery (<code>ogr_...</code>) token:',
+  ch_claim_ok: '✅ Ownership of <b>{title}</b> has been transferred to your account!',
+  ch_recover_prompt:
+    '🛡️ <b>Creator Ownership Recovery</b>\n\n' +
+    'If you are the original <b>Telegram channel creator</b>, forward a message from the channel or send its <code>@username</code> / <code>-100...</code> ID:',
+  ch_recover_issued:
+    '🛡️ <b>Creator Verified!</b>\n\nChannel: <b>{title}</b>\n' +
+    'One-time recovery token (valid 10 min):\n<code>{token}</code>\n\n' +
+    'Tap <b>Claim Token</b> and submit this code to complete recovery, or cancel to abort.',
+  ch_owner_transferred_notify:
+    'ℹ️ Ownership of channel <b>{title}</b> has been transferred to Telegram user <code>{newOwnerId}</code>.',
+  ch_perms_lost_notify:
+    '⚠️ <b>Channel Permissions Lost</b>\n\nChannel: <b>{title}</b>\nIssue: {error}\n\nAutomation for this channel is paused until bot permissions are restored.',
+  ch_perms_restored_notify:
+    '✅ <b>Channel Permissions Restored</b>\n\nChannel <b>{title}</b> is active again.',
+
+  // Super Admin — Channels
+  btn_admin_channels: '📢 Channels',
+  admin_channels_title: '📢 <b>Platform Channels</b>',
+  admin_channels_empty: 'No channels match this filter.',
+  btn_admin_issue_recovery: '🛡️ Issue Recovery Token',
+  admin_recovery_issued:
+    '🛡️ <b>Admin Recovery Token Issued</b>\n\nChannel: <b>{title}</b>\n' +
+    'One-time token (valid 30 min):\n<code>{token}</code>\n\n' +
+    'The recipient must be a verified Telegram admin/creator of this channel to redeem it.',
+
   // Guards & errors
   banned_notice: '⛔ Your account has been suspended.\n{reason}',
   banned_no_reason: 'Contact support if you believe this is a mistake.',

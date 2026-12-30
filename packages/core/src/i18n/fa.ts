@@ -361,6 +361,113 @@ export const fa: MessageCatalog = {
     '💰 <b>تعدیل کیف پول کاربر</b> <code>{id}</code>\n\nبفرستید: <code>مقدار | توضیح</code> (مثلاً <code>+100 | هدیه خوش‌آمد</code> یا <code>-50 | اصلاح</code>):',
   admin_wallet_adjusted: '✅ موجودی کیف پول به‌روزرسانی شد (موجودی جدید: {balance} ⭐).',
 
+  // فاز ۳ — مدیریت کانال‌ها، احراز دسترسی‌ها، تنظیمات و انتقال/بازیابی مالکیت
+  channels_title: '📢 <b>کانال‌های من</b>',
+  channels_summary: 'کانال‌های فعال: <code>{used} / {limit}</code> (صفحه {page} از {totalPages})',
+  channels_empty: 'هنوز کانالی ثبت نکرده‌اید.',
+  btn_ch_add: '➕ ثبت کانال جدید',
+  btn_ch_claim: '🔑 دریافت مالکیت با توکن',
+  btn_ch_recover: '🛡️ بازیابی مالکیت سازنده',
+  ch_register_prompt:
+    '➕ <b>ثبت کانال تلگرام</b>\n\n' +
+    '۱. ابتدا ربات را با دسترسی <b>ارسال پیام (Post Messages)</b> ادمین کانال کنید.\n' +
+    '۲. سپس یک پیام از کانال به اینجا فوروارد کنید یا <code>@username</code> / شناسه عددی <code>-100...</code> کانال را بفرستید:',
+  ch_registered_ok: '✅ کانال <b>{title}</b> احراز و ثبت شد!',
+  ch_restored_ok: '✅ کانال <b>{title}</b> بازیابی و دوباره احراز شد!',
+  ch_status_active: '🟢 فعال',
+  ch_status_paused: '⏸️ متوقف',
+  ch_status_error: '⚠️ خطای دسترسی',
+  ch_status_archived: '🗄️ آرشیوشده',
+  ch_detail_body:
+    '📢 <b>{title}</b> ({handle})\n' +
+    '• شناسه: <code>{chatId}</code> · وضعیت: {status}\n' +
+    '• دسترسی ربات: ارسال {canPost} · ویرایش {canEdit} · حذف {canDelete}\n' +
+    '• گروه بحث متصل: {linked}\n' +
+    '• انتشار: <b>{publishMode}</b> · زبان: <b>{lang}</b> · منطقه زمانی: <code>{tz}</code>\n' +
+    '• ساعات سکوت: <code>{quiet}</code>',
+  ch_perm_error_box: '\n\n⚠️ <b>مشکل دسترسی:</b> {error}',
+  btn_ch_pause: '⏸️ توقف موقت',
+  btn_ch_resume: '▶️ فعال‌سازی',
+  btn_ch_verify: '🔄 بررسی مجدد دسترسی',
+  btn_ch_publishing: '⚙️ تنظیمات انتشار',
+  btn_ch_content: '🧠 محتوا و هوش مصنوعی',
+  btn_ch_transfer: '🔁 انتقال مالکیت',
+  btn_ch_archive: '🗑️ آرشیو کانال',
+  ch_verified_ok: '✅ دسترسی‌ها تأیید شد.',
+  ch_verified_err: '⚠️ بررسی دسترسی ناموفق بود — جزئیات را ببینید.',
+  ch_archived_ok: 'کانال آرشیو شد.',
+
+  ch_pub_title: '⚙️ <b>تنظیمات انتشار</b> — {title}',
+  ch_pub_body:
+    '• حالت انتشار: <b>{publishMode}</b>\n' +
+    '• زبان خروجی: <b>{lang}</b>\n' +
+    '• منطقه زمانی: <code>{tz}</code>\n' +
+    '• ساعات سکوت: <code>{quiet}</code>',
+  publish_mode_auto: 'خودکار',
+  publish_mode_manual: 'تأیید دستی',
+  btn_ch_toggle_mode: '🔄 حالت: {mode}',
+  btn_ch_toggle_lang: '🌐 زبان: {lang}',
+  btn_ch_set_tz: '🕒 منطقه زمانی',
+  btn_ch_set_quiet: '🌙 ساعات سکوت',
+  ch_tz_prompt:
+    '🕒 <b>تنظیم منطقه زمانی کانال</b>\n\nشناسه معتبر IANA بفرستید (مثلاً <code>Asia/Tehran</code>، <code>UTC</code> یا <code>Europe/Berlin</code>):',
+  ch_quiet_prompt:
+    '🌙 <b>تنظیم ساعات سکوت</b>\n\nبازه ۲۴ ساعته را به‌صورت <code>شروع-پایان</code> بفرستید (مثلاً <code>23-7</code>) یا برای غیرفعال‌سازی <code>off</code> بفرستید:',
+
+  ch_cnt_title: '🧠 <b>تنظیمات محتوا و هوش مصنوعی</b> — {title}',
+  ch_cnt_body:
+    '• موضوعات: <code>{topics}</code>\n' +
+    '• سبک نگارش: <b>{style}</b> · سقف کلمات: <code>{maxWords}</code> · هشتگ: <code>{maxHashtags}</code>\n' +
+    '• فیلتر تبلیغات: {adFilter} · حداقل ارتباط: <code>{minRel}%</code>\n' +
+    '• پرسش‌وپاسخ گروه بحث: {qa}\n' +
+    '• امضای پست‌ها: {sig}\n' +
+    '• دستورالعمل AI: {prompt}',
+  btn_ch_topics: '🏷️ موضوعات',
+  btn_ch_style: '✍️ سبک: {style}',
+  btn_ch_adfilter: '🚫 فیلتر تبلیغ: {state}',
+  btn_ch_qa: '💬 پرسش‌وپاسخ: {state}',
+  btn_ch_signature: '🖋️ امضا',
+  btn_ch_prompt: '🤖 دستورالعمل AI',
+  ch_topics_prompt:
+    '🏷️ <b>تنظیم موضوعات کانال</b>\n\nموضوعات را با ویرگول جدا کرده و بفرستید (مثلاً <code>هوش مصنوعی, فناوری, استارتاپ</code>) یا <code>clear</code> بفرستید:',
+  ch_signature_prompt:
+    '🖋️ <b>تنظیم امضای کانال</b>\n\nمتن فوتر با فرمت مجاز HTML تلگرام (حداکثر ۳۰۰ کاراکتر، مثلاً <code>📣 @mychannel</code>) یا <code>clear</code> بفرستید:',
+  ch_prompt_prompt:
+    '🤖 <b>دستورالعمل اختصاصی هوش مصنوعی کانال</b>\n\nدستورالعمل دلخواه (حداکثر ۱۵۰۰ کاراکتر) یا <code>clear</code> بفرستید:',
+
+  ch_transfer_issued:
+    '🔁 <b>توکن یک‌بارمصرف انتقال مالکیت</b>\n\n' +
+    'کانال: <b>{title}</b>\n' +
+    'توکن (فقط همین یک بار نمایش داده می‌شود، اعتبار ۱۵ دقیقه):\n<code>{token}</code>\n\n' +
+    'این توکن را به‌صورت خصوصی برای ادمین مقصد بفرستید تا از بخش <b>کانال‌های من ← دریافت مالکیت با توکن</b> آن را ثبت کند.',
+  btn_ch_revoke_tokens: '❌ لغو توکن‌های فعال',
+  ch_tokens_revoked: 'توکن‌های فعال مالکیت لغو شدند.',
+  ch_claim_prompt:
+    '🔑 <b>دریافت مالکیت کانال</b>\n\nتوکن یک‌بارمصرف انتقال (<code>ogt_...</code>) یا بازیابی (<code>ogr_...</code>) را ارسال کنید:',
+  ch_claim_ok: '✅ مالکیت کانال <b>{title}</b> با موفقیت به حساب شما منتقل شد!',
+  ch_recover_prompt:
+    '🛡️ <b>بازیابی مالکیت توسط سازنده کانال</b>\n\n' +
+    'اگر <b>سازنده اصلی (Creator)</b> کانال در تلگرام هستید، پیامی از کانال فوروارد کنید یا <code>@username</code> / شناسه <code>-100...</code> آن را بفرستید:',
+  ch_recover_issued:
+    '🛡️ <b>سازنده کانال احراز شد!</b>\n\nکانال: <b>{title}</b>\n' +
+    'توکن یک‌بارمصرف بازیابی (اعتبار ۱۰ دقیقه):\n<code>{token}</code>\n\n' +
+    'برای تکمیل بازیابی، وارد <b>دریافت مالکیت با توکن</b> شوید و این کد را وارد کنید.',
+  ch_owner_transferred_notify:
+    'ℹ️ مالکیت کانال <b>{title}</b> به کاربر تلگرام با شناسه <code>{newOwnerId}</code> منتقل شد.',
+  ch_perms_lost_notify:
+    '⚠️ <b>از دست رفتن دسترسی کانال</b>\n\nکانال: <b>{title}</b>\nعلت: {error}\n\nانتشار خودکار این کانال تا زمان بازگرداندن دسترسی ربات متوقف شد.',
+  ch_perms_restored_notify:
+    '✅ <b>دسترسی کانال بازیابی شد</b>\n\nکانال <b>{title}</b> دوباره فعال است.',
+
+  btn_admin_channels: '📢 کانال‌ها',
+  admin_channels_title: '📢 <b>کانال‌های پلتفرم</b>',
+  admin_channels_empty: 'کانالی در این فیلتر وجود ندارد.',
+  btn_admin_issue_recovery: '🛡️ صدور توکن بازیابی',
+  admin_recovery_issued:
+    '🛡️ <b>توکن بازیابی مدیر کل صادر شد</b>\n\nکانال: <b>{title}</b>\n' +
+    'توکن یک‌بارمصرف (اعتبار ۳۰ دقیقه):\n<code>{token}</code>\n\n' +
+    'گیرنده برای استفاده از توکن باید ادمین یا سازنده واقعی این کانال در تلگرام باشد.',
+
   banned_notice: '⛔ حساب کاربری شما مسدود شده است.\n{reason}',
   banned_no_reason: 'در صورت اشتباه با پشتیبانی تماس بگیرید.',
   dialog_cancelled: 'عملیات لغو شد.',

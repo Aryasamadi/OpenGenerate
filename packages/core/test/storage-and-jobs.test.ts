@@ -65,11 +65,12 @@ describe('schema, DDL & placeholders', () => {
     const users = new UserRepository(db, fakeClock(100));
     await users.upsertFromTelegram({ id: 7, firstName: 'Existing' });
 
-    // Upgrade to latest migrations (applies 0002 and 0003)
+    // Upgrade to latest migrations (applies 0002, 0003, and 0004)
     const upgrade = await migrate(db, 200);
     expect(upgrade.applied).toEqual([
       '0002_phase1_identity_support_i18n',
       '0003_phase2_monetization_wallet_referrals',
+      '0004_phase3_channels_ownership',
     ]);
     expect(upgrade.alreadyApplied).toBe(1);
     expect((await users.getById(7))?.firstName).toBe('Existing');

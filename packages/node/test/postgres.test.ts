@@ -116,6 +116,46 @@ describe.skipIf(!PG_URL)('PostgreSQL driver contract (Phase 0 + Phase 1)', () =>
       expect(quotaRuns.filter((r) => r.allowed)).toHaveLength(3);
       const ent = await app.plans.getUserEntitlements(raceUid);
       expect(ent.usageToday.aiRequests).toBe(12);
+
+      // Phase 3: channel registration & 5-way concurrent one-time transfer token redemption race on PostgreSQL 16
+      const chChatId = -100_000_000 - Math.floor(Math.random() * 100_000);
+      const chApp = createApp({
+        db,
+        api: {
+          async call(method, params) {
+            const p = params as Record<string, unknown> | undefined;
+            if (method === 'getMe') return { id: 999, is_bot: true, first_name: 'OG' } as never;
+            if (method === 'getChat') {
+              return { id: chChatId, type: 'channel', title: 'PG Channel' } as never;
+            }
+            if (method === 'getChatMember') {
+              const uid = Number(p?.user_id);
+              if (uid === 999) return { status: 'administrator', can_post_messages: true } as never;
+              return { status: 'creator' } as never;
+            }
+            return true as never;
+          },
+        },
+        fetch: noopFetch,
+        clock,
+        logger: createConsoleLogger('error'),
+        superAdminIds: [1001],
+      });
+
+      const recipientUid = raceUid + 1;
+      await chApp.users.upsertFromTelegram({ id: recipientUid, firstName: 'RecipientPG' });
+      const reg = await chApp.channels.registerChannel(raceUid, chChatId);
+      const issued = await chApp.channels.issueTransferToken(raceUid, reg.channel.id);
+      const tokenRace = await Promise.allSettled(
+        Array.from({ length: 5 }, () =>
+          chApp.channels.redeemOwnershipToken(recipientUid, issued.rawToken),
+        ),
+      );
+      expect(tokenRace.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(tokenRace.filter((r) => r.status === 'rejected')).toHaveLength(4);
+      expect(
+        (await chApp.channels.getChannelForActor(recipientUid, reg.channel.id)).ownerUserId,
+      ).toBe(recipientUid);
     } finally {
       await db.close();
     }

@@ -1,5 +1,10 @@
 export { type AppDependencies, createApp, type OpenGenerateApp } from './app.js';
 export { BillingBotHandlers, type BillingHandlerDeps } from './bot/billing-handlers.js';
+export {
+  ChannelBotHandlers,
+  type ChannelHandlerDeps,
+  extractForwardedChannelId,
+} from './bot/channel-handlers.js';
 export { type DialogState, DialogStore } from './bot/dialog.js';
 export {
   inlineButton,
@@ -63,6 +68,13 @@ export {
   type ManualReceiptsConfig,
   type PaidOrderOutcome,
 } from './services/billing.js';
+export {
+  ChannelService,
+  type IssuedChannelToken,
+  isValidTimezone,
+  type MyChatMemberResult,
+  type OwnershipTransferResult,
+} from './services/channels.js';
 export { DomainError, type DomainErrorCode } from './services/errors.js';
 export {
   type AddMandatoryChannelInput,
@@ -152,6 +164,21 @@ export {
   type WalletEntryKind,
   WalletLedgerRepository,
 } from './storage/phase2-repositories.js';
+export {
+  type Channel,
+  type ChannelContentConfig,
+  ChannelRepository,
+  type ChannelStatus,
+  type ChannelToken,
+  type ChannelTokenKind,
+  ChannelTokenRepository,
+  type CreateChannelInput,
+  DEFAULT_CONTENT_CONFIG,
+  type MediaMode,
+  normalizeContentConfig,
+  type PublishMode,
+  type WritingStyle,
+} from './storage/phase3-repositories.js';
 export { rewritePlaceholders } from './storage/placeholders.js';
 export {
   type AuditEntry,

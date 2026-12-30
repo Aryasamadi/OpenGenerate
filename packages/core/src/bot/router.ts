@@ -1,4 +1,10 @@
-import type { CallbackQuery, Message, PreCheckoutQuery, User as TgUser } from '@grammyjs/types';
+import type {
+  CallbackQuery,
+  ChatMemberUpdated,
+  Message,
+  PreCheckoutQuery,
+  User as TgUser,
+} from '@grammyjs/types';
 import {
   ALL_MESSAGE_KEYS,
   createTranslator,
@@ -10,6 +16,7 @@ import {
 import type { JobQueue } from '../jobs/queue.js';
 import type { Clock, KvStore, Logger } from '../ports.js';
 import type { BillingService } from '../services/billing.js';
+import type { ChannelService } from '../services/channels.js';
 import { DomainError } from '../services/errors.js';
 import type { MandatoryChannelService } from '../services/mandatory-channels.js';
 import type { PlanService } from '../services/plans.js';
@@ -25,6 +32,7 @@ import type { AuditRepository, User, UserRepository, UserRole } from '../storage
 import type { BotApi } from '../telegram/api.js';
 import { escapeHtml } from '../telegram/html.js';
 import { BillingBotHandlers } from './billing-handlers.js';
+import { ChannelBotHandlers, extractForwardedChannelId } from './channel-handlers.js';
 import { type DialogState, DialogStore } from './dialog.js';
 import { inlineButton, PanelManager, type ScreenView } from './panel.js';
 import {
@@ -77,12 +85,14 @@ export interface BotContext {
   promos: PromoService;
   referrals: ReferralService;
   billing: BillingService;
+  channels: ChannelService;
 }
 
 export class BotRouter {
   private readonly panel: PanelManager;
   private readonly dialogs: DialogStore;
   private readonly billingHandlers: BillingBotHandlers;
+  private readonly channelHandlers: ChannelBotHandlers;
 
   constructor(private readonly ctx: BotContext) {
     this.panel = new PanelManager(ctx.api, ctx.users, ctx.logger);
@@ -101,10 +111,23 @@ export class BotRouter {
       billing: ctx.billing,
       uiTexts: ctx.uiTexts,
     });
+    this.channelHandlers = new ChannelBotHandlers({
+      api: ctx.api,
+      users: ctx.users,
+      logger: ctx.logger,
+      dialogs: this.dialogs,
+      channels: ctx.channels,
+      plans: ctx.plans,
+      uiTexts: ctx.uiTexts,
+    });
   }
 
   async handlePreCheckoutQuery(query: PreCheckoutQuery): Promise<void> {
     await this.ctx.billing.handlePreCheckoutQuery(query);
+  }
+
+  async handleMyChatMember(update: ChatMemberUpdated): Promise<void> {
+    await this.channelHandlers.handleMyChatMemberUpdate(update);
   }
 
   async handleMessage(message: Message): Promise<void> {
@@ -198,6 +221,11 @@ export class BotRouter {
         case 'menu':
           await this.panel.render(user, message.chat.id, renderHome(user, tr), { mode: 'fresh' });
           return;
+        case 'channels': {
+          const view = await this.channelHandlers.renderMyChannels(user.id, 1, tr);
+          await this.panel.render(user, message.chat.id, view, { mode: 'fresh' });
+          return;
+        }
         case 'help':
           await this.panel.render(user, message.chat.id, renderHelp(tr), { mode: 'fresh' });
           return;
@@ -223,12 +251,15 @@ export class BotRouter {
       }
     }
 
-    // Stateful text (or receipt photo/document) input for active dialog prompts.
+    // Stateful text, receipt media, or forwarded channel message input for active dialog prompts.
     const dialog = await this.dialogs.get(user.id);
     const hasReceiptMedia =
       dialog?.kind === 'billing_receipt_submit' &&
       Boolean(message.caption || message.photo?.length || message.document);
-    if (dialog && (text.length > 0 || hasReceiptMedia)) {
+    const hasForwardedChannel =
+      (dialog?.kind === 'channel_register' || dialog?.kind === 'channel_recover_creator') &&
+      extractForwardedChannelId(message) !== null;
+    if (dialog && (text.length > 0 || hasReceiptMedia || hasForwardedChannel)) {
       await this.handleDialogInput(user, message.chat.id, message, text, dialog, locale, tr);
       return;
     }
@@ -332,6 +363,15 @@ export class BotRouter {
     const keepDialog =
       (route === 'sup' && (parts[1] === 'n' || parts[1] === 'r')) ||
       (route === 'bil' && (parts[1] === 'prm' || parts[1] === 'topc' || parts[1] === 'subr')) ||
+      (route === 'ch' &&
+        (parts[1] === 'add' ||
+          parts[1] === 'clm' ||
+          parts[1] === 'rec' ||
+          parts[1] === 'tz' ||
+          parts[1] === 'qh' ||
+          parts[1] === 'tp' ||
+          parts[1] === 'sg' ||
+          parts[1] === 'pr')) ||
       ((route === 'adm' || route === 'admin') &&
         (parts[1] === 'us' ||
           parts[1] === 'ub' ||
@@ -370,8 +410,15 @@ export class BotRouter {
           view = renderHelp(tr);
           break;
         case 'channels':
-          view = renderNotice(tr('coming_soon_channels'), tr);
+          view = await this.channelHandlers.renderMyChannels(user.id, 1, tr);
           break;
+        case 'ch': {
+          const res = await this.channelHandlers.handleUserChannelCallback(user, parts, tr);
+          view = res.view;
+          toast = res.toast;
+          alert = res.alert ?? false;
+          break;
+        }
         case 'sub':
           view = await this.billingHandlers.renderHub(user, locale, tr);
           break;
@@ -508,6 +555,8 @@ export class BotRouter {
       tr,
     );
     if (billingRes) return billingRes;
+    const channelRes = await this.channelHandlers.handleAdminChannelCallback(user, parts, tr);
+    if (channelRes) return channelRes;
 
     const action = parts[1] ?? 'home';
     switch (action) {
@@ -767,6 +816,16 @@ export class BotRouter {
       );
       if (billingView) {
         await this.panel.render(user, chatId, billingView, { mode: 'fresh' });
+        return;
+      }
+      const channelView = await this.channelHandlers.handleChannelDialogInput(
+        user,
+        message,
+        dialog,
+        tr,
+      );
+      if (channelView) {
+        await this.panel.render(user, chatId, channelView, { mode: 'fresh' });
         return;
       }
 

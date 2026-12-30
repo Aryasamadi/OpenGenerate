@@ -279,11 +279,36 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
         apiCalls.some((c) => c.method === 'answerPreCheckoutQuery' && c.params?.ok === true),
       ).toBe(true);
 
-      // 6. Pump runs inside the same stripped isolate and completes the job
+      // 6. Phase 3: My Channels & my_chat_member inside the stripped V8 isolate (no Node/DOM globals)
+      await app.handleUpdate({
+        update_id: 11,
+        callback_query: {
+          id: 'cb6',
+          from: { id: 99, is_bot: false, first_name: 'Boss' },
+          chat_instance: 'ci',
+          data: 'channels',
+          message: { message_id: 500, date: 1_700_000_004, chat: { id: 99, type: 'private' } },
+        },
+      });
+      await app.handleUpdate({
+        update_id: 12,
+        my_chat_member: {
+          chat: { id: -100999, type: 'channel', title: 'Unregistered' },
+          from: { id: 99, is_bot: false, first_name: 'Boss' },
+          date: 1_700_000_005,
+          old_chat_member: { status: 'left', user: { id: 999, is_bot: true, first_name: 'OG' } },
+          new_chat_member: {
+            status: 'administrator',
+            user: { id: 999, is_bot: true, first_name: 'OG' },
+          },
+        },
+      });
+
+      // 7. Pump runs inside the same stripped isolate and completes the job
       const res = await app.tickJobs({ batchSize: 5, leaseSeconds: 90 });
       expect(res.completed).toBe(1);
 
-      // Verify schema.js contains all Phase 1 + Phase 2 tables and zero foreign keys
+      // Verify schema.js contains all Phase 1–3 tables and zero foreign keys
       const tgSchema = readFileSync(join(outDir, 'tgcloud/schema.js'), 'utf8');
       expect(tgSchema).toContain("export const supportTickets = table('support_tickets'");
       expect(tgSchema).toContain("export const mandatoryChannels = table('mandatory_channels'");
@@ -292,6 +317,8 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       expect(tgSchema).toContain("export const paymentOrders = table('payment_orders'");
       expect(tgSchema).toContain("export const promoCodes = table('promo_codes'");
       expect(tgSchema).toContain("export const referralRewards = table('referral_rewards'");
+      expect(tgSchema).toContain("export const channels = table('channels'");
+      expect(tgSchema).toContain("export const channelTokens = table('channel_tokens'");
       expect(tgSchema).not.toContain('.references(');
 
       rawDb.close();

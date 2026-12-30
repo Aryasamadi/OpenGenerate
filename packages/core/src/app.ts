@@ -5,6 +5,7 @@ import { JobRunner, type TickOptions, type TickResult } from './jobs/runner.js';
 import { createConsoleLogger } from './logging.js';
 import type { Clock, HttpFetch, JobKicker, KvStore, Logger, SqlDriver } from './ports.js';
 import { BillingService } from './services/billing.js';
+import { ChannelService } from './services/channels.js';
 import { MandatoryChannelService } from './services/mandatory-channels.js';
 import { PlanService } from './services/plans.js';
 import { PlatformSettingsService } from './services/platform-settings.js';
@@ -29,6 +30,7 @@ import {
   UsageCounterRepository,
   WalletLedgerRepository,
 } from './storage/phase2-repositories.js';
+import { ChannelRepository, ChannelTokenRepository } from './storage/phase3-repositories.js';
 import {
   AuditRepository,
   SettingsRepository,
@@ -68,11 +70,12 @@ export interface OpenGenerateApp {
   readonly promos: PromoService;
   readonly referrals: ReferralService;
   readonly billing: BillingService;
+  readonly channels: ChannelService;
   /** Process one Telegram Update (idempotent by update_id). */
   handleUpdate(update: Update): Promise<{ deduplicated: boolean }>;
   /** Process one bounded batch of due background jobs. */
   tickJobs(opts?: TickOptions): Promise<TickResult>;
-  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs). */
+  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs & tokens). */
   scheduleMaintenance(): Promise<void>;
 }
 
@@ -100,6 +103,9 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
   const orderRepo = new PaymentOrderRepository(deps.db, clock);
   const receiptRepo = new PaymentReceiptRepository(deps.db, clock);
   const referralRepo = new ReferralRewardRepository(deps.db, clock);
+
+  const channelRepo = new ChannelRepository(deps.db, clock);
+  const channelTokenRepo = new ChannelTokenRepository(deps.db, clock);
 
   const jobs = new JobQueue(deps.db, clock, deps.kicker);
   const runner = new JobRunner(jobs, clock, logger);
@@ -138,6 +144,17 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     referrals,
     userMgmt,
   );
+  const channels = new ChannelService(
+    channelRepo,
+    channelTokenRepo,
+    users,
+    audit,
+    deps.api,
+    clock,
+    logger,
+    plans,
+    userMgmt,
+  );
 
   // Built-in system jobs
   runner.register('system.ping', async (payload, { job }) => {
@@ -160,11 +177,13 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     const prunedJobs = await jobs.purgeFinished(14 * 86400);
     const prunedKv = await sqlKv.pruneExpired();
     const expiredSubs = await plans.expireElapsedSubscriptions();
+    const prunedTokens = await channels.pruneExpiredTokens();
     logger.info('system.maintenance.completed', {
       prunedUpdates,
       prunedJobs,
       prunedKv,
       expiredSubs,
+      prunedTokens,
     });
   });
 
@@ -187,6 +206,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     promos,
     referrals,
     billing,
+    channels,
   });
 
   return {
@@ -207,6 +227,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     promos,
     referrals,
     billing,
+    channels,
 
     async handleUpdate(update: Update): Promise<{ deduplicated: boolean }> {
       if (typeof update.update_id === 'number') {
@@ -215,6 +236,8 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
       }
       if (update.pre_checkout_query) {
         await router.handlePreCheckoutQuery(update.pre_checkout_query);
+      } else if (update.my_chat_member) {
+        await router.handleMyChatMember(update.my_chat_member);
       } else if (update.message) {
         await router.handleMessage(update.message);
       } else if (update.callback_query) {

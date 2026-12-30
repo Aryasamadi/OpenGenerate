@@ -416,6 +416,65 @@ export const migrations: Migration[] = [
       ),
     ],
   },
+  {
+    id: '0004_phase3_channels_ownership',
+    steps: [
+      createTable(
+        table(
+          'channels',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('telegram_chat_id').notNull().unique(),
+            col.integer('owner_user_id').notNull(),
+            col.text('title').notNull(),
+            col.text('username'),
+            col.integer('linked_chat_id'),
+            col.text('status').notNull().default('active'), // active | paused | permissions_error | archived
+            col.integer('bot_can_post').notNull().default(0),
+            col.integer('bot_can_edit').notNull().default(0),
+            col.integer('bot_can_delete').notNull().default(0),
+            col.text('permission_error'),
+            col.integer('permissions_checked_at'),
+            col.text('language').notNull().default('fa'),
+            col.text('timezone').notNull().default('UTC'),
+            col.text('publish_mode').notNull().default('manual'), // auto | manual
+            col.integer('quiet_hours_start'), // 0..23 local hour
+            col.integer('quiet_hours_end'), // 0..23 local hour
+            col.text('content_config').notNull().default('{}'), // JSON
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            index('idx_channels_owner_status', ['owner_user_id', 'status']),
+            index('idx_channels_linked_chat', ['linked_chat_id']),
+            index('idx_channels_status', ['status', 'updated_at']),
+          ],
+        ),
+      ),
+      createTable(
+        table(
+          'channel_tokens',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('channel_id').notNull(),
+            col.text('kind').notNull(), // transfer | recovery
+            col.text('token_hash').notNull().unique(), // SHA-256 hex (plaintext never stored)
+            col.integer('issued_by').notNull(),
+            col.integer('target_user_id'), // optional recipient lock
+            col.integer('expires_at').notNull(),
+            col.integer('consumed_at'),
+            col.integer('consumed_by'),
+            col.integer('revoked_at'),
+            col.integer('created_at').notNull(),
+          ],
+          [
+            index('idx_channel_tokens_channel', ['channel_id', 'kind']),
+            index('idx_channel_tokens_expires', ['expires_at']),
+          ],
+        ),
+      ),
+    ],
+  },
 ];
 
 /** Fold migrations into the current schema. Throws on inconsistent history. */

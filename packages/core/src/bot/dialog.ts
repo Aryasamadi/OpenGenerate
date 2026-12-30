@@ -9,6 +9,14 @@ export type DialogState =
   | { kind: 'billing_promo'; planId: number }
   | { kind: 'billing_topup_custom' }
   | { kind: 'billing_receipt_submit'; planId: number | null; promoCode: string | null }
+  | { kind: 'channel_register' }
+  | { kind: 'channel_claim_token' }
+  | { kind: 'channel_recover_creator' }
+  | { kind: 'channel_edit_tz'; channelId: number }
+  | { kind: 'channel_edit_quiet'; channelId: number }
+  | { kind: 'channel_edit_topics'; channelId: number }
+  | { kind: 'channel_edit_signature'; channelId: number }
+  | { kind: 'channel_edit_prompt'; channelId: number }
   | { kind: 'admin_user_search' }
   | { kind: 'admin_ban_reason'; targetUserId: number }
   | { kind: 'admin_wallet_adjust'; targetUserId: number }
