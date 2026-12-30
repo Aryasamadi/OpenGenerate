@@ -1,0 +1,903 @@
+import type { CallbackQuery, Message, User as TgUser } from '@grammyjs/types';
+import {
+  ALL_MESSAGE_KEYS,
+  createTranslator,
+  isSupportedLocale,
+  type Locale,
+  resolveLocale,
+  type Translator,
+} from '../i18n/index.js';
+import type { JobQueue } from '../jobs/queue.js';
+import type { KvStore, Logger } from '../ports.js';
+import { DomainError } from '../services/errors.js';
+import type { MandatoryChannelService } from '../services/mandatory-channels.js';
+import type { PlatformSettingsService } from '../services/platform-settings.js';
+import type { SupportService } from '../services/support.js';
+import type { UiTextService } from '../services/ui-texts.js';
+import type { UserManagementService } from '../services/user-management.js';
+import type { LocaleScope } from '../storage/phase1-repositories.js';
+import type { AuditRepository, User, UserRepository, UserRole } from '../storage/repositories.js';
+import type { BotApi } from '../telegram/api.js';
+import { escapeHtml } from '../telegram/html.js';
+import { type DialogState, DialogStore } from './dialog.js';
+import { inlineButton, PanelManager, type ScreenView } from './panel.js';
+import {
+  decodeTicketFilter,
+  decodeUserFilter,
+  formatScope,
+  renderAdminAudit,
+  renderAdminDashboard,
+  renderAdminMandatoryDetail,
+  renderAdminMandatoryList,
+  renderAdminTextDetail,
+  renderAdminTextsList,
+  renderAdminTicketDetail,
+  renderAdminTicketsList,
+  renderAdminUserDetail,
+  renderAdminUserSearchResults,
+  renderAdminUsersList,
+  renderMandatoryScopePicker,
+} from './screens/admin-screens.js';
+import {
+  renderAccount,
+  renderHelp,
+  renderHome,
+  renderMandatoryGate,
+  renderNotice,
+  renderOnboarding,
+  renderPrompt,
+  renderSettings,
+  renderUserSupportList,
+  renderUserTicketDetail,
+} from './screens/user-screens.js';
+
+export interface BotContext {
+  api: BotApi;
+  users: UserRepository;
+  audit: AuditRepository;
+  jobs: JobQueue;
+  kv: KvStore;
+  logger: Logger;
+  superAdminIds: ReadonlySet<number>;
+  userMgmt: UserManagementService;
+  support: SupportService;
+  mandatoryChannels: MandatoryChannelService;
+  uiTexts: UiTextService;
+  platformSettings: PlatformSettingsService;
+}
+
+export class BotRouter {
+  private readonly panel: PanelManager;
+  private readonly dialogs: DialogStore;
+
+  constructor(private readonly ctx: BotContext) {
+    this.panel = new PanelManager(ctx.api, ctx.users, ctx.logger);
+    this.dialogs = new DialogStore(ctx.kv);
+  }
+
+  async handleMessage(message: Message): Promise<void> {
+    if (message.chat.type !== 'private' || !message.from || message.from.is_bot) return;
+
+    const user = await this.syncUser(message.from);
+    const locale = resolveLocale(user.locale, user.languageCode);
+    const tr = await this.translator(locale);
+
+    if (user.isBanned) {
+      await this.ctx.api.call('sendMessage', {
+        chat_id: message.chat.id,
+        text: tr('banned_notice', { reason: user.banReason ?? tr('banned_no_reason') }),
+        parse_mode: 'HTML',
+      });
+      return;
+    }
+
+    const text = (message.text ?? '').trim();
+    const command = parseCommand(text);
+
+    // Language onboarding comes first so locale-specific mandatory channels can apply accurately.
+    if (user.locale === null) {
+      await this.dialogs.clear(user.id);
+      await this.panel.render(user, message.chat.id, renderOnboarding(tr), { mode: 'fresh' });
+      return;
+    }
+
+    // Mandatory channel membership gate (super admins automatically bypass).
+    const mship = await this.ctx.mandatoryChannels.checkMembership(user, locale);
+    if (!mship.ok) {
+      await this.dialogs.clear(user.id);
+      await this.panel.render(user, message.chat.id, renderMandatoryGate(tr, mship.missing), {
+        mode: 'fresh',
+      });
+      return;
+    }
+
+    if (command === 'cancel') {
+      const existing = await this.dialogs.get(user.id);
+      await this.dialogs.clear(user.id);
+      const isAdminDialog = existing?.kind.startsWith('admin_') && user.role === 'super_admin';
+      const view = isAdminDialog ? await this.buildAdminDashboard(tr) : renderHome(user, tr);
+      await this.panel.render(user, message.chat.id, view, { mode: 'fresh' });
+      return;
+    }
+
+    if (command !== null) {
+      await this.dialogs.clear(user.id);
+      switch (command) {
+        case 'start':
+        case 'menu':
+          await this.panel.render(user, message.chat.id, renderHome(user, tr), { mode: 'fresh' });
+          return;
+        case 'help':
+          await this.panel.render(user, message.chat.id, renderHelp(tr), { mode: 'fresh' });
+          return;
+        case 'support': {
+          const list = await this.ctx.support.listUserTickets(user.id, 1);
+          await this.panel.render(user, message.chat.id, renderUserSupportList(list, tr), {
+            mode: 'fresh',
+          });
+          return;
+        }
+        case 'admin': {
+          const view =
+            user.role === 'super_admin' ? await this.buildAdminDashboard(tr) : renderHome(user, tr);
+          await this.panel.render(user, message.chat.id, view, { mode: 'fresh' });
+          return;
+        }
+        default:
+          await this.panel.render(user, message.chat.id, renderHome(user, tr), { mode: 'fresh' });
+          return;
+      }
+    }
+
+    // Stateful text input for active dialog prompts.
+    const dialog = await this.dialogs.get(user.id);
+    if (dialog && text.length > 0) {
+      await this.handleDialogInput(user, message.chat.id, text, dialog, tr);
+      return;
+    }
+
+    // Avoid flooding on stray messages: refresh existing panel in place.
+    await this.panel.render(user, message.chat.id, renderHome(user, tr), { mode: 'edit' });
+  }
+
+  async handleCallbackQuery(query: CallbackQuery): Promise<void> {
+    if (!query.from || query.from.is_bot) return;
+    const chatId = query.message?.chat.id ?? query.from.id;
+    const messageId = query.message?.message_id;
+
+    const user = await this.syncUser(query.from);
+    let locale = resolveLocale(user.locale, user.languageCode);
+    let tr = await this.translator(locale);
+
+    if (user.isBanned) {
+      await this.answerCallback(query.id, tr('banned_no_reason'), true);
+      return;
+    }
+
+    const data = query.data ?? '';
+    if (data === 'noop') {
+      await this.answerCallback(query.id);
+      return;
+    }
+
+    const parts = data.split(':');
+    const route = parts[0] ?? '';
+
+    // Onboarding & language switching are always allowed.
+    if (route === 'lang' && isSupportedLocale(parts[1])) {
+      await this.dialogs.clear(user.id);
+      await this.ctx.users.setLocale(user.id, parts[1]);
+      locale = parts[1];
+      tr = await this.translator(locale);
+      const updatedUser: User = { ...user, locale };
+      await this.ctx.audit.record({
+        actorId: user.id,
+        action: 'user.set_locale',
+        targetType: 'user',
+        targetId: String(user.id),
+        details: { locale },
+      });
+      await this.answerCallback(query.id, tr('lang_saved'));
+
+      const mship = await this.ctx.mandatoryChannels.checkMembership(updatedUser, locale);
+      const nextView = mship.ok
+        ? renderHome(updatedUser, tr)
+        : renderMandatoryGate(tr, mship.missing);
+      await this.panel.render(updatedUser, chatId, nextView, {
+        mode: 'edit',
+        callbackMessageId: messageId,
+      });
+      return;
+    }
+
+    if (user.locale === null) {
+      await this.answerCallback(query.id);
+      await this.panel.render(user, chatId, renderOnboarding(tr), {
+        mode: 'edit',
+        callbackMessageId: messageId,
+      });
+      return;
+    }
+
+    // Explicit live re-verification of mandatory channels.
+    if (route === 'mship' && parts[1] === 'check') {
+      const mship = await this.ctx.mandatoryChannels.checkMembership(user, locale, {
+        bypassCache: true,
+      });
+      if (!mship.ok) {
+        await this.answerCallback(query.id, tr('mship_still_missing'), true);
+        await this.panel.render(user, chatId, renderMandatoryGate(tr, mship.missing), {
+          mode: 'edit',
+          callbackMessageId: messageId,
+        });
+        return;
+      }
+      await this.answerCallback(query.id, tr('mship_verified'));
+      await this.panel.render(user, chatId, renderHome(user, tr), {
+        mode: 'edit',
+        callbackMessageId: messageId,
+      });
+      return;
+    }
+
+    // Enforce mandatory membership before normal interaction.
+    const mship = await this.ctx.mandatoryChannels.checkMembership(user, locale);
+    if (!mship.ok) {
+      await this.answerCallback(query.id, tr('mship_still_missing'), true);
+      await this.panel.render(user, chatId, renderMandatoryGate(tr, mship.missing), {
+        mode: 'edit',
+        callbackMessageId: messageId,
+      });
+      return;
+    }
+
+    // Any callback navigation clears pending text prompts unless it explicitly starts a new one.
+    const keepDialog =
+      (route === 'sup' && (parts[1] === 'n' || parts[1] === 'r')) ||
+      ((route === 'adm' || route === 'admin') &&
+        (parts[1] === 'us' ||
+          parts[1] === 'ub' ||
+          parts[1] === 'tr' ||
+          parts[1] === 'mas' ||
+          parts[1] === 'xe'));
+    if (!keepDialog) {
+      await this.dialogs.clear(user.id);
+    }
+
+    let view: ScreenView | null = null;
+    let toast: string | undefined;
+    let alert = false;
+
+    try {
+      switch (route) {
+        case 'cancel':
+          toast = tr('dialog_cancelled');
+          view = renderHome(user, tr);
+          break;
+        case 'home':
+          view = renderHome(user, tr);
+          break;
+        case 'account':
+          view = renderAccount(user, locale, tr);
+          break;
+        case 'settings':
+          view = renderSettings(locale, tr);
+          break;
+        case 'help':
+          view = renderHelp(tr);
+          break;
+        case 'channels':
+          view = renderNotice(tr('coming_soon_channels'), tr);
+          break;
+        case 'sub':
+          view = renderNotice(tr('coming_soon_subscription'), tr);
+          break;
+        case 'sup': {
+          const res = await this.handleSupportCallback(user, parts, tr);
+          view = res.view;
+          toast = res.toast;
+          alert = res.alert ?? false;
+          break;
+        }
+        case 'adm':
+        case 'admin': {
+          if (user.role !== 'super_admin') {
+            toast = tr('admin_denied');
+            alert = true;
+            view = renderHome(user, tr);
+            break;
+          }
+          const res = await this.handleAdminCallback(user, parts, tr);
+          view = res.view;
+          toast = res.toast;
+          alert = res.alert ?? false;
+          break;
+        }
+        default:
+          toast = tr('unknown_action');
+          view = renderHome(user, tr);
+      }
+    } catch (err) {
+      if (err instanceof DomainError) {
+        toast = err.message;
+        alert = true;
+      } else {
+        this.ctx.logger.error('callback.error', {
+          userId: user.id,
+          data,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        toast = tr('internal_error');
+        alert = true;
+      }
+    }
+
+    await this.answerCallback(query.id, toast, alert);
+    if (view) {
+      await this.panel.render(user, chatId, view, {
+        mode: 'edit',
+        callbackMessageId: messageId,
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Support Callbacks
+  // ---------------------------------------------------------------------------
+
+  private async handleSupportCallback(
+    user: User,
+    parts: string[],
+    tr: Translator,
+  ): Promise<{ view: ScreenView; toast?: string; alert?: boolean }> {
+    const action = parts[1];
+    switch (action) {
+      case 'l': {
+        const page = parsePositiveInt(parts[2], 1);
+        const list = await this.ctx.support.listUserTickets(user.id, page);
+        return { view: renderUserSupportList(list, tr) };
+      }
+      case 'n': {
+        await this.dialogs.set(user.id, { kind: 'support_subject' });
+        return { view: renderPrompt(tr('support_prompt_subject'), tr, 'sup:l:1') };
+      }
+      case 'v': {
+        const id = parsePositiveInt(parts[2], 0);
+        const thread = await this.ctx.support.getUserTicket(user.id, id);
+        return { view: renderUserTicketDetail(thread.ticket, thread.messages, tr) };
+      }
+      case 'r': {
+        const id = parsePositiveInt(parts[2], 0);
+        const thread = await this.ctx.support.getUserTicket(user.id, id);
+        if (thread.ticket.status === 'closed') {
+          return {
+            view: renderUserTicketDetail(thread.ticket, thread.messages, tr),
+            toast: tr('support_closed', { id }),
+            alert: true,
+          };
+        }
+        await this.dialogs.set(user.id, { kind: 'support_reply', ticketId: id });
+        return { view: renderPrompt(tr('support_prompt_reply', { id }), tr, `sup:v:${id}`) };
+      }
+      case 'c': {
+        const id = parsePositiveInt(parts[2], 0);
+        await this.ctx.support.closeAsUser(user.id, id);
+        const thread = await this.ctx.support.getUserTicket(user.id, id);
+        return {
+          view: renderUserTicketDetail(thread.ticket, thread.messages, tr),
+          toast: tr('support_closed', { id }),
+        };
+      }
+      default: {
+        const list = await this.ctx.support.listUserTickets(user.id, 1);
+        return { view: renderUserSupportList(list, tr) };
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Super Admin Callbacks
+  // ---------------------------------------------------------------------------
+
+  private async handleAdminCallback(
+    user: User,
+    parts: string[],
+    tr: Translator,
+  ): Promise<{ view: ScreenView; toast?: string; alert?: boolean }> {
+    const action = parts[1] ?? 'home';
+    switch (action) {
+      case 'home':
+        return { view: await this.buildAdminDashboard(tr) };
+
+      case 'auto': {
+        const cur = await this.ctx.platformSettings.isGlobalAutomationEnabled();
+        await this.ctx.platformSettings.setGlobalAutomation(user.id, !cur);
+        return {
+          view: await this.buildAdminDashboard(tr),
+          toast: tr('admin_automation_toggled'),
+        };
+      }
+
+      case 'ping': {
+        const jobId = await this.ctx.jobs.enqueue(
+          'system.ping',
+          { requestedBy: user.id },
+          { priority: 10 },
+        );
+        await this.ctx.audit.record({
+          actorId: user.id,
+          action: 'admin.enqueue_ping',
+          targetType: 'job',
+          targetId: jobId === null ? null : String(jobId),
+        });
+        return {
+          view: await this.buildAdminDashboard(tr),
+          toast: tr('admin_test_job_enqueued', { id: jobId ?? 0 }),
+        };
+      }
+
+      case 'audit':
+      case 'aud': {
+        const page = parsePositiveInt(parts[2], 1);
+        const res = await this.ctx.audit.listPage(page, 10);
+        return { view: renderAdminAudit(res, tr) };
+      }
+
+      // --- Users ---
+      case 'ul': {
+        const filter = decodeUserFilter(parts[2]);
+        const page = parsePositiveInt(parts[3], 1);
+        const res = await this.ctx.userMgmt.listUsers(user.id, filter, page);
+        return { view: renderAdminUsersList(filter, res, tr) };
+      }
+      case 'us': {
+        await this.dialogs.set(user.id, { kind: 'admin_user_search' });
+        return { view: renderPrompt(tr('admin_user_search_prompt'), tr, 'adm:ul:a:1') };
+      }
+      case 'uv': {
+        const uid = parsePositiveInt(parts[2], 0);
+        const target = await this.ctx.userMgmt.inspectUser(user.id, uid);
+        return { view: renderAdminUserDetail(target, tr) };
+      }
+      case 'ub': {
+        const uid = parsePositiveInt(parts[2], 0);
+        await this.ctx.userMgmt.inspectUser(user.id, uid);
+        await this.dialogs.set(user.id, { kind: 'admin_ban_reason', targetUserId: uid });
+        return {
+          view: renderPrompt(tr('admin_ban_reason_prompt', { id: uid }), tr, `adm:uv:${uid}`, [
+            inlineButton(tr('btn_skip'), `adm:ubs:${uid}`),
+          ]),
+        };
+      }
+      case 'ubs': {
+        const uid = parsePositiveInt(parts[2], 0);
+        const updated = await this.ctx.userMgmt.banUser(user.id, uid, null);
+        return {
+          view: renderAdminUserDetail(updated, tr),
+          toast: tr('admin_user_banned_toast'),
+        };
+      }
+      case 'uu': {
+        const uid = parsePositiveInt(parts[2], 0);
+        const updated = await this.ctx.userMgmt.unbanUser(user.id, uid);
+        return {
+          view: renderAdminUserDetail(updated, tr),
+          toast: tr('admin_user_unbanned_toast'),
+        };
+      }
+      case 'ur': {
+        const uid = parsePositiveInt(parts[2], 0);
+        const role = decodeRoleCode(parts[3]);
+        const updated = await this.ctx.userMgmt.setUserRole(user.id, uid, role);
+        return {
+          view: renderAdminUserDetail(updated, tr),
+          toast: tr('admin_user_role_toast'),
+        };
+      }
+
+      // --- Support Tickets ---
+      case 'tl': {
+        const filter = decodeTicketFilter(parts[2]);
+        const page = parsePositiveInt(parts[3], 1);
+        const res = await this.ctx.support.listAdminTickets(user.id, filter, page);
+        return { view: renderAdminTicketsList(filter, res, tr) };
+      }
+      case 'tv': {
+        const id = parsePositiveInt(parts[2], 0);
+        const thread = await this.ctx.support.getAdminTicket(user.id, id);
+        return { view: renderAdminTicketDetail(thread.ticket, thread.messages, thread.owner, tr) };
+      }
+      case 'tr': {
+        const id = parsePositiveInt(parts[2], 0);
+        await this.ctx.support.getAdminTicket(user.id, id);
+        await this.dialogs.set(user.id, { kind: 'admin_ticket_reply', ticketId: id });
+        return { view: renderPrompt(tr('support_prompt_reply', { id }), tr, `adm:tv:${id}`) };
+      }
+      case 'tc': {
+        const id = parsePositiveInt(parts[2], 0);
+        await this.ctx.support.setStatusAsAdmin(user.id, id, 'closed');
+        const thread = await this.ctx.support.getAdminTicket(user.id, id);
+        return {
+          view: renderAdminTicketDetail(thread.ticket, thread.messages, thread.owner, tr),
+          toast: tr('admin_ticket_status_toast'),
+        };
+      }
+      case 'to': {
+        const id = parsePositiveInt(parts[2], 0);
+        await this.ctx.support.setStatusAsAdmin(user.id, id, 'open');
+        const thread = await this.ctx.support.getAdminTicket(user.id, id);
+        return {
+          view: renderAdminTicketDetail(thread.ticket, thread.messages, thread.owner, tr),
+          toast: tr('admin_ticket_status_toast'),
+        };
+      }
+
+      // --- Mandatory Channels ---
+      case 'ml': {
+        const page = parsePositiveInt(parts[2], 1);
+        const list = await this.ctx.mandatoryChannels.listChannels(user.id, page);
+        return { view: renderAdminMandatoryList(list, tr) };
+      }
+      case 'ma':
+        return { view: renderMandatoryScopePicker(tr) };
+      case 'mas': {
+        const scope = parseLocaleScope(parts[2]);
+        await this.dialogs.set(user.id, { kind: 'admin_mship_input', localeScope: scope });
+        return {
+          view: renderPrompt(
+            tr('admin_mship_add_input_prompt', { scope: formatScope(scope, tr) }),
+            tr,
+            'adm:ml:1',
+          ),
+        };
+      }
+      case 'mv': {
+        const id = parsePositiveInt(parts[2], 0);
+        const ch = await this.ctx.mandatoryChannels.getChannel(user.id, id);
+        return { view: renderAdminMandatoryDetail(ch, tr) };
+      }
+      case 'mt': {
+        const id = parsePositiveInt(parts[2], 0);
+        const cur = await this.ctx.mandatoryChannels.getChannel(user.id, id);
+        const updated = await this.ctx.mandatoryChannels.setActive(user.id, id, !cur.isActive);
+        return { view: renderAdminMandatoryDetail(updated, tr) };
+      }
+      case 'md': {
+        const id = parsePositiveInt(parts[2], 0);
+        await this.ctx.mandatoryChannels.removeChannel(user.id, id);
+        const list = await this.ctx.mandatoryChannels.listChannels(user.id, 1);
+        return {
+          view: renderAdminMandatoryList(list, tr),
+          toast: tr('admin_mship_deleted'),
+        };
+      }
+
+      // --- Dynamic UI Texts Editor ---
+      case 'xl': {
+        const targetLocale: Locale = parts[2] === 'fa' ? 'fa' : 'en';
+        const filter: 'all' | 'custom' = parts[3] === 'c' ? 'custom' : 'all';
+        const page = parsePositiveInt(parts[4], 1);
+        const list = await this.ctx.uiTexts.listKeys(user.id, targetLocale, filter, page);
+        return { view: renderAdminTextsList(targetLocale, filter, list, tr) };
+      }
+      case 'xv': {
+        const targetLocale: Locale = parts[2] === 'fa' ? 'fa' : 'en';
+        const filter: 'all' | 'custom' = parts[3] === 'c' ? 'custom' : 'all';
+        const page = parsePositiveInt(parts[4], 1);
+        const key = ALL_MESSAGE_KEYS[parsePositiveInt(parts[5], -1)];
+        if (!key) throw new DomainError('NOT_FOUND', 'Unknown text key.');
+        const entry = await this.ctx.uiTexts.getKeyDetail(user.id, targetLocale, key);
+        return { view: renderAdminTextDetail(entry, filter, page, tr) };
+      }
+      case 'xe': {
+        const targetLocale: Locale = parts[2] === 'fa' ? 'fa' : 'en';
+        const filter: 'all' | 'custom' = parts[3] === 'c' ? 'custom' : 'all';
+        const page = parsePositiveInt(parts[4], 1);
+        const key = ALL_MESSAGE_KEYS[parsePositiveInt(parts[5], -1)];
+        if (!key) throw new DomainError('NOT_FOUND', 'Unknown text key.');
+        const entry = await this.ctx.uiTexts.getKeyDetail(user.id, targetLocale, key);
+        await this.dialogs.set(user.id, {
+          kind: 'admin_text_edit',
+          locale: targetLocale,
+          key,
+          filter,
+          page,
+        });
+        const placeholders =
+          entry.placeholders.length > 0 ? entry.placeholders.map((p) => `{${p}}`).join(', ') : '—';
+        return {
+          view: renderPrompt(
+            tr('admin_text_edit_prompt', {
+              key,
+              lang: targetLocale.toUpperCase(),
+              placeholders,
+            }),
+            tr,
+            `adm:xv:${targetLocale}:${filter === 'custom' ? 'c' : 'a'}:${page}:${parts[5]}`,
+          ),
+        };
+      }
+      case 'xr': {
+        const targetLocale: Locale = parts[2] === 'fa' ? 'fa' : 'en';
+        const filter: 'all' | 'custom' = parts[3] === 'c' ? 'custom' : 'all';
+        const page = parsePositiveInt(parts[4], 1);
+        const key = ALL_MESSAGE_KEYS[parsePositiveInt(parts[5], -1)];
+        if (!key) throw new DomainError('NOT_FOUND', 'Unknown text key.');
+        const entry = await this.ctx.uiTexts.resetOverride(user.id, targetLocale, key);
+        return {
+          view: renderAdminTextDetail(entry, filter, page, tr),
+          toast: tr('admin_text_reset_done'),
+        };
+      }
+
+      default:
+        return { view: await this.buildAdminDashboard(tr) };
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Stateful Dialog Text Input Handling
+  // ---------------------------------------------------------------------------
+
+  private async handleDialogInput(
+    user: User,
+    chatId: number,
+    text: string,
+    dialog: DialogState,
+    tr: Translator,
+  ): Promise<void> {
+    try {
+      switch (dialog.kind) {
+        case 'support_subject': {
+          const subject = text.trim();
+          if (subject.length < 3 || subject.length > 120) {
+            throw new DomainError('VALIDATION', 'Subject must be between 3 and 120 characters.');
+          }
+          await this.dialogs.set(user.id, { kind: 'support_body', subject });
+          await this.panel.render(
+            user,
+            chatId,
+            renderPrompt(tr('support_prompt_body', { subject }), tr, 'sup:l:1'),
+            { mode: 'fresh' },
+          );
+          return;
+        }
+
+        case 'support_body': {
+          const ticket = await this.ctx.support.createTicket(user.id, dialog.subject, text);
+          await this.dialogs.clear(user.id);
+          const thread = await this.ctx.support.getUserTicket(user.id, ticket.id);
+          await this.panel.render(
+            user,
+            chatId,
+            renderUserTicketDetail(
+              thread.ticket,
+              thread.messages,
+              tr,
+              tr('support_created', { id: ticket.id }),
+            ),
+            { mode: 'fresh' },
+          );
+          return;
+        }
+
+        case 'support_reply': {
+          await this.ctx.support.replyAsUser(user.id, dialog.ticketId, text);
+          await this.dialogs.clear(user.id);
+          const thread = await this.ctx.support.getUserTicket(user.id, dialog.ticketId);
+          await this.panel.render(
+            user,
+            chatId,
+            renderUserTicketDetail(thread.ticket, thread.messages, tr, tr('support_reply_sent')),
+            { mode: 'fresh' },
+          );
+          return;
+        }
+
+        case 'admin_user_search': {
+          const results = await this.ctx.userMgmt.searchUsers(user.id, text);
+          await this.dialogs.clear(user.id);
+          await this.panel.render(user, chatId, renderAdminUserSearchResults(text, results, tr), {
+            mode: 'fresh',
+          });
+          return;
+        }
+
+        case 'admin_ban_reason': {
+          const updated = await this.ctx.userMgmt.banUser(user.id, dialog.targetUserId, text);
+          await this.dialogs.clear(user.id);
+          await this.panel.render(user, chatId, renderAdminUserDetail(updated, tr), {
+            mode: 'fresh',
+          });
+          return;
+        }
+
+        case 'admin_ticket_reply': {
+          const res = await this.ctx.support.replyAsAdmin(user.id, dialog.ticketId, text);
+          await this.dialogs.clear(user.id);
+          // Notify the ticket owner in their own locale (best effort; never fails admin reply).
+          await this.notifyTicketOwner(
+            res.owner,
+            res.ticket.id,
+            res.ticket.subject,
+            res.message.body,
+          );
+          const thread = await this.ctx.support.getAdminTicket(user.id, dialog.ticketId);
+          await this.panel.render(
+            user,
+            chatId,
+            renderAdminTicketDetail(thread.ticket, thread.messages, thread.owner, tr),
+            { mode: 'fresh' },
+          );
+          return;
+        }
+
+        case 'admin_mship_input': {
+          const segments = text.split('|').map((s) => s.trim());
+          const chatIdInput = segments[0] ?? '';
+          const inviteUrl = segments[1] || undefined;
+          const title = segments[2] || undefined;
+          const saved = await this.ctx.mandatoryChannels.addChannel(user.id, {
+            chatId: chatIdInput,
+            inviteUrl,
+            title,
+            localeScope: dialog.localeScope,
+            verifyWithTelegram: true,
+          });
+          await this.dialogs.clear(user.id);
+          await this.panel.render(user, chatId, renderAdminMandatoryDetail(saved, tr), {
+            mode: 'fresh',
+          });
+          return;
+        }
+
+        case 'admin_text_edit': {
+          const entry = await this.ctx.uiTexts.setOverride(
+            user.id,
+            dialog.locale,
+            dialog.key,
+            text,
+          );
+          await this.dialogs.clear(user.id);
+          // Reload translator in case the admin edited a key in their own active locale!
+          const freshTr = await this.translator(resolveLocale(user.locale, user.languageCode));
+          await this.panel.render(
+            user,
+            chatId,
+            renderAdminTextDetail(entry, dialog.filter, dialog.page, freshTr),
+            { mode: 'fresh' },
+          );
+          return;
+        }
+      }
+    } catch (err) {
+      if (err instanceof DomainError) {
+        const cancelTarget = dialog.kind.startsWith('admin_') ? 'adm:home' : 'home';
+        if (err.code !== 'VALIDATION') {
+          await this.dialogs.clear(user.id);
+          await this.panel.render(user, chatId, renderNotice(`⚠️ ${escapeHtml(err.message)}`, tr), {
+            mode: 'fresh',
+          });
+          return;
+        }
+        await this.panel.render(
+          user,
+          chatId,
+          renderPrompt(tr('validation_error', { error: err.message }), tr, cancelTarget),
+          { mode: 'fresh' },
+        );
+        return;
+      }
+      throw err;
+    }
+  }
+
+  private async notifyTicketOwner(
+    owner: User | null,
+    ticketId: number,
+    subject: string,
+    body: string,
+  ): Promise<void> {
+    if (!owner || owner.isBanned) return;
+    try {
+      const ownerLocale = resolveLocale(owner.locale, owner.languageCode);
+      const ownerTr = await this.translator(ownerLocale);
+      await this.ctx.api.call('sendMessage', {
+        chat_id: owner.id,
+        text: ownerTr('support_user_notify', { id: ticketId, subject, body }),
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [
+            [
+              inlineButton(
+                ownerTr('support_btn_view_ticket', { id: ticketId }),
+                `sup:v:${ticketId}`,
+              ),
+            ],
+          ],
+        },
+      });
+    } catch (err) {
+      this.ctx.logger.warn('support.notify_owner_failed', {
+        ownerId: owner.id,
+        ticketId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  private async buildAdminDashboard(tr: Translator): Promise<ScreenView> {
+    const [users, jobs, tickets, mandatoryActive, customTexts, globalAutomation] =
+      await Promise.all([
+        this.ctx.users.count(),
+        this.ctx.jobs.stats(),
+        this.ctx.support.stats(),
+        this.ctx.mandatoryChannels.countActive(),
+        this.ctx.uiTexts.countOverrides(),
+        this.ctx.platformSettings.isGlobalAutomationEnabled(),
+      ]);
+    return renderAdminDashboard(
+      { users, jobs, tickets, mandatoryActive, customTexts, globalAutomation },
+      tr,
+    );
+  }
+
+  private async translator(locale: Locale): Promise<Translator> {
+    const overrides = await this.ctx.uiTexts.getOverridesMap(locale);
+    return createTranslator(locale, overrides);
+  }
+
+  private async syncUser(from: TgUser): Promise<User> {
+    return this.ctx.users.upsertFromTelegram({
+      id: from.id,
+      username: from.username ?? null,
+      firstName: from.first_name,
+      lastName: from.last_name ?? null,
+      languageCode: from.language_code ?? null,
+      isBootstrapSuperAdmin: this.ctx.superAdminIds.has(from.id),
+    });
+  }
+
+  private async answerCallback(id: string, text?: string, showAlert = false): Promise<void> {
+    try {
+      await this.ctx.api.call('answerCallbackQuery', {
+        callback_query_id: id,
+        text,
+        show_alert: showAlert || undefined,
+      });
+    } catch (err) {
+      this.ctx.logger.debug('callback.answer_failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+}
+
+function parseCommand(text: string): string | null {
+  if (!text.startsWith('/')) return null;
+  const first = text.slice(1).split(/\s+/)[0] ?? '';
+  const cmd = first.split('@')[0]?.toLowerCase() ?? '';
+  return cmd || null;
+}
+
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  if (!raw || !/^\d+$/.test(raw)) return fallback;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) ? n : fallback;
+}
+
+function decodeRoleCode(code: string | undefined): UserRole {
+  switch (code) {
+    case 'c':
+      return 'channel_admin';
+    case 's':
+      return 'super_admin';
+    default:
+      return 'user';
+  }
+}
+
+function parseLocaleScope(raw: string | undefined): LocaleScope {
+  if (raw === 'en' || raw === 'fa') return raw;
+  return 'all';
+}

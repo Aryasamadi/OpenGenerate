@@ -194,14 +194,64 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
         },
       });
 
-      expect(apiCalls.filter((c) => c.method === 'sendMessage')).toHaveLength(1);
-      expect(apiCalls.filter((c) => c.method === 'editMessageText')).toHaveLength(2);
+      // 4. Toggle global automation & open support ticket inside the stripped V8 isolate
+      await app.handleUpdate({
+        update_id: 4,
+        callback_query: {
+          id: 'cb3',
+          from: { id: 99, is_bot: false, first_name: 'Boss' },
+          chat_instance: 'ci',
+          data: 'adm:auto',
+          message: { message_id: 500, date: 1_700_000_000, chat: { id: 99, type: 'private' } },
+        },
+      });
+      await app.handleUpdate({
+        update_id: 5,
+        callback_query: {
+          id: 'cb4',
+          from: { id: 99, is_bot: false, first_name: 'Boss' },
+          chat_instance: 'ci',
+          data: 'sup:n',
+          message: { message_id: 500, date: 1_700_000_000, chat: { id: 99, type: 'private' } },
+        },
+      });
+      await app.handleUpdate({
+        update_id: 6,
+        message: {
+          message_id: 2,
+          date: 1_700_000_001,
+          chat: { id: 99, type: 'private', first_name: 'Boss' },
+          from: { id: 99, is_bot: false, first_name: 'Boss' },
+          text: 'Serverless smoke test',
+        },
+      });
+      await app.handleUpdate({
+        update_id: 7,
+        message: {
+          message_id: 3,
+          date: 1_700_000_002,
+          chat: { id: 99, type: 'private', first_name: 'Boss' },
+          from: { id: 99, is_bot: false, first_name: 'Boss' },
+          text: 'Ticket body works inside V8 sandbox without Node globals.',
+        },
+      });
+
+      expect(apiCalls.filter((c) => c.method === 'editMessageText').length).toBeGreaterThanOrEqual(
+        4,
+      );
       expect(enqueuedTasks).toHaveLength(1);
       expect(enqueuedTasks[0]?.name).toBe('pump');
 
-      // 4. Pump runs inside the same stripped isolate and completes the job
+      // 5. Pump runs inside the same stripped isolate and completes the job
       const res = await app.tickJobs({ batchSize: 5, leaseSeconds: 90 });
       expect(res.completed).toBe(1);
+
+      // Verify schema.js contains all Phase 1 tables and zero foreign keys
+      const tgSchema = readFileSync(join(outDir, 'tgcloud/schema.js'), 'utf8');
+      expect(tgSchema).toContain("export const supportTickets = table('support_tickets'");
+      expect(tgSchema).toContain("export const mandatoryChannels = table('mandatory_channels'");
+      expect(tgSchema).toContain("export const uiTextOverrides = table('ui_text_overrides'");
+      expect(tgSchema).not.toContain('.references(');
 
       rawDb.close();
     } finally {

@@ -56,13 +56,25 @@ describe('schema, DDL & placeholders', () => {
     expect(tgSchema).not.toContain('.references(');
   });
 
-  it('applies migrations idempotently', async () => {
+  it('applies migrations idempotently and supports incremental upgrades', async () => {
     const db = new SqliteDriver(':memory:');
-    const first = await migrate(db, 100);
-    expect(first.applied).toEqual(['0001_initial']);
-    const second = await migrate(db, 200);
-    expect(second.applied).toEqual([]);
-    expect(second.alreadyApplied).toBe(1);
+    // Simulate a Phase 0 deployment running only 0001_initial
+    const phase0 = await migrate(db, 100, [migrations[0]!]);
+    expect(phase0.applied).toEqual(['0001_initial']);
+
+    const users = new UserRepository(db, fakeClock(100));
+    await users.upsertFromTelegram({ id: 7, firstName: 'Existing' });
+
+    // Upgrade to latest migrations (applies only 0002+)
+    const upgrade = await migrate(db, 200);
+    expect(upgrade.applied).toEqual(['0002_phase1_identity_support_i18n']);
+    expect(upgrade.alreadyApplied).toBe(1);
+    expect((await users.getById(7))?.firstName).toBe('Existing');
+
+    // Re-running is a no-op
+    const noop = await migrate(db, 300);
+    expect(noop.applied).toEqual([]);
+    expect(noop.alreadyApplied).toBe(migrations.length);
     await db.close();
   });
 });

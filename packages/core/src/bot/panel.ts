@@ -15,8 +15,37 @@ export function inlineButton(text: string, callbackData: string): InlineKeyboard
   return { text, callback_data: callbackData };
 }
 
+export function urlButton(text: string, url: string): InlineKeyboardButton {
+  return { text, url };
+}
+
+/** Build a compact Prev / "page/total" / Next row when there is more than one page. */
+export function paginationRow(
+  page: number,
+  totalPages: number,
+  makeCallback: (targetPage: number) => string,
+  prevLabel: string,
+  nextLabel: string,
+): InlineKeyboardButton[] {
+  if (totalPages <= 1) return [];
+  const row: InlineKeyboardButton[] = [];
+  if (page > 1) row.push(inlineButton(prevLabel, makeCallback(page - 1)));
+  row.push(inlineButton(`${page} / ${totalPages}`, 'noop'));
+  if (page < totalPages) row.push(inlineButton(nextLabel, makeCallback(page + 1)));
+  return row;
+}
+
 function toMarkup(rows?: InlineKeyboardButton[][]): InlineKeyboardMarkup | undefined {
-  return rows && rows.length > 0 ? { inline_keyboard: rows } : undefined;
+  const nonEmpty = rows?.filter((r) => r.length > 0);
+  return nonEmpty && nonEmpty.length > 0 ? { inline_keyboard: nonEmpty } : undefined;
+}
+
+/** Truncate overly long text safely below Telegram's 4096-char limit without leaving broken HTML. */
+function clampText(text: string): string {
+  if (text.length <= 4000) return text;
+  // Fall back to stripping HTML if we had to hard-truncate an unexpectedly huge string.
+  const plain = text.replace(/<[^>]+>/g, '');
+  return `${plain.slice(0, 3990)}…`;
 }
 
 /**
@@ -24,9 +53,8 @@ function toMarkup(rows?: InlineKeyboardButton[][]): InlineKeyboardMarkup | undef
  *
  * - On callback_query: edits the existing panel message in place (never sends a
  *   second message unless Telegram reports the old one is gone).
- * - On command (/start, /menu): cleans up the previous panel message (best effort)
- *   and sends one fresh panel at the bottom of the chat so it is immediately visible
- *   without leaving stale panels behind.
+ * - On command or after user text input: cleans up the previous panel message (best effort)
+ *   and sends one fresh panel at the bottom of the chat so it stays visible without clutter.
  */
 export class PanelManager {
   constructor(
@@ -42,6 +70,7 @@ export class PanelManager {
     opts: { mode: 'edit' | 'fresh'; callbackMessageId?: number },
   ): Promise<number> {
     const replyMarkup = toMarkup(view.keyboard);
+    const text = clampText(view.text);
     const targetMessageId =
       opts.callbackMessageId ?? (user.panelChatId === chatId ? user.panelMessageId : null);
 
@@ -50,7 +79,7 @@ export class PanelManager {
         await this.api.call('editMessageText', {
           chat_id: chatId,
           message_id: targetMessageId,
-          text: view.text,
+          text,
           parse_mode: 'HTML',
           reply_markup: replyMarkup,
           link_preview_options: { is_disabled: true },
@@ -89,7 +118,7 @@ export class PanelManager {
 
     const sent = await this.api.call('sendMessage', {
       chat_id: chatId,
-      text: view.text,
+      text,
       parse_mode: 'HTML',
       reply_markup: replyMarkup,
       link_preview_options: { is_disabled: true },

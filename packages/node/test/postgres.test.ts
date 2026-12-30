@@ -1,37 +1,100 @@
-import { JobQueue, migrate, UserRepository } from '@opengenerate/core';
+import {
+  type BotApi,
+  type BotMethod,
+  type BotParams,
+  type BotResult,
+  createApp,
+  createConsoleLogger,
+  migrate,
+} from '@opengenerate/core';
 import { describe, expect, it } from 'vitest';
 import { PostgresDriver } from '../src/drivers/postgres.js';
 
 const PG_URL = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!PG_URL)('PostgreSQL driver contract', () => {
-  it('applies migrations, upserts users, and claims/completes jobs with SKIP LOCKED', async () => {
+const stubApi: BotApi = {
+  async call<M extends BotMethod>(_method: M, _params?: BotParams<M>): Promise<BotResult<M>> {
+    return true as unknown as BotResult<M>;
+  },
+};
+
+const noopFetch = async () => {
+  throw new Error('fetch not expected');
+};
+
+describe.skipIf(!PG_URL)('PostgreSQL driver contract (Phase 0 + Phase 1)', () => {
+  it('applies migrations, runs user search/RBAC, support tickets, mandatory channels, UI texts, and SKIP LOCKED jobs', async () => {
     const db = new PostgresDriver(PG_URL!);
     try {
       const clock = { now: () => 1_700_000_000 };
       await migrate(db, clock.now());
       await db.ping();
 
-      const users = new UserRepository(db, clock);
-      const u = await users.upsertFromTelegram({
+      const app = createApp({
+        db,
+        api: stubApi,
+        fetch: noopFetch,
+        clock,
+        logger: createConsoleLogger('error'),
+        superAdminIds: [1001],
+      });
+
+      const admin = await app.users.upsertFromTelegram({
         id: 1001,
-        firstName: 'PGTest',
+        firstName: 'PGAdmin',
+        username: 'pg_admin',
         isBootstrapSuperAdmin: true,
       });
-      expect(u.role).toBe('super_admin');
+      expect(admin.role).toBe('super_admin');
 
-      const queue = new JobQueue(db, clock);
-      const jobId = await queue.enqueue(
+      await app.users.upsertFromTelegram({
+        id: 1002,
+        firstName: 'PG%User',
+        username: 'pg_user',
+      });
+
+      // Verify LIKE ESCAPE works identically on PostgreSQL
+      const found = await app.userMgmt.searchUsers(1001, 'PG%');
+      expect(found.map((u) => u.id)).toContain(1002);
+
+      // Role change + pagination
+      const chAdmin = await app.userMgmt.setUserRole(1001, 1002, 'channel_admin');
+      expect(chAdmin.role).toBe('channel_admin');
+      const page = await app.userMgmt.listUsers(1001, 'channel_admin', 1, 10);
+      expect(page.items.some((u) => u.id === 1002)).toBe(true);
+
+      // Support ticket lifecycle
+      const tk = await app.support.createTicket(1002, 'PG Ticket', 'Testing Postgres ticket');
+      await app.support.replyAsAdmin(1001, tk.id, 'Received on Postgres');
+      const thread = await app.support.getUserTicket(1002, tk.id);
+      expect(thread.ticket.status).toBe('answered');
+      expect(thread.messages).toHaveLength(2);
+
+      // Mandatory channel CRUD
+      const mc = await app.mandatoryChannels.addChannel(1001, {
+        chatId: '@pg_test_ch',
+        localeScope: 'fa',
+      });
+      expect(mc.inviteUrl).toBe('https://t.me/pg_test_ch');
+      await app.mandatoryChannels.removeChannel(1001, mc.id);
+
+      // Dynamic UI text override
+      await app.uiTexts.setOverride(1001, 'en', 'home_title', '<b>OpenGenerate PG</b>');
+      const ov = await app.uiTexts.getOverridesMap('en');
+      expect(ov.home_title).toBe('<b>OpenGenerate PG</b>');
+      await app.uiTexts.resetOverride(1001, 'en', 'home_title');
+
+      // Job queue with SKIP LOCKED
+      const jobId = await app.jobs.enqueue(
         'pg.test',
         { ok: true },
         { idempotencyKey: `pg-${Date.now()}` },
       );
       expect(jobId).not.toBeNull();
-
-      const claimed = await queue.claim(5, 60);
+      const claimed = await app.jobs.claim(5, 60);
       const mine = claimed.find((j) => j.id === jobId);
       expect(mine).toBeDefined();
-      expect(await queue.complete(mine!)).toBe(true);
+      expect(await app.jobs.complete(mine!)).toBe(true);
     } finally {
       await db.close();
     }

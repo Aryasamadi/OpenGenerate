@@ -1,6 +1,35 @@
-import type { Clock, KvStore, SqlDriver } from '../ports.js';
+import type { Clock, KvStore, SqlDriver, SqlValue } from '../ports.js';
 
-export type UserRole = 'user' | 'super_admin';
+export type UserRole = 'user' | 'channel_admin' | 'super_admin';
+
+export type UserListFilter = 'all' | 'user' | 'channel_admin' | 'super_admin' | 'banned';
+
+export interface PageResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export function normalizePage(
+  page: number,
+  total: number,
+  pageSize: number,
+): {
+  page: number;
+  totalPages: number;
+  offset: number;
+} {
+  const safeSize = Math.max(1, Math.floor(pageSize));
+  const totalPages = Math.max(1, Math.ceil(total / safeSize));
+  const clamped = Math.min(totalPages, Math.max(1, Math.floor(page || 1)));
+  return { page: clamped, totalPages, offset: (clamped - 1) * safeSize };
+}
+
+function escapeLike(term: string): string {
+  return term.replace(/[\\%_]/g, (m) => `\\${m}`);
+}
 
 export interface User {
   id: number;
@@ -62,6 +91,13 @@ export interface UpsertUserInput {
   lastName?: string | null;
   languageCode?: string | null;
   isBootstrapSuperAdmin?: boolean;
+}
+
+export interface UserStats {
+  total: number;
+  banned: number;
+  admins: number;
+  channelAdmins: number;
 }
 
 export class UserRepository {
@@ -136,18 +172,94 @@ export class UserRepository {
     ]);
   }
 
-  async count(): Promise<{ total: number; banned: number; admins: number }> {
-    const row = await this.db.get<{ total: number; banned: number; admins: number }>(
+  async countActiveSuperAdmins(): Promise<number> {
+    const row = await this.db.get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM users WHERE role = 'super_admin' AND is_banned = 0",
+    );
+    return Number(row?.n ?? 0);
+  }
+
+  async list(filter: UserListFilter = 'all', page = 1, pageSize = 6): Promise<PageResult<User>> {
+    const { where, params } = userFilterWhere(filter);
+    const countRow = await this.db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM users${where}`,
+      params,
+    );
+    const total = Number(countRow?.n ?? 0);
+    const norm = normalizePage(page, total, pageSize);
+    const rows = await this.db.all<UserRow>(
+      `SELECT * FROM users${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+      [...params, pageSize, norm.offset],
+    );
+    return {
+      items: rows.map(toUser),
+      total,
+      page: norm.page,
+      pageSize,
+      totalPages: norm.totalPages,
+    };
+  }
+
+  /** Search users by exact numeric Telegram ID or case-insensitive @username / name match. */
+  async search(rawQuery: string, limit = 10): Promise<User[]> {
+    const clean = rawQuery.trim();
+    if (!clean) return [];
+    const safeLimit = Math.min(25, Math.max(1, limit));
+
+    if (/^\d+$/.test(clean)) {
+      const id = Number(clean);
+      if (Number.isSafeInteger(id)) {
+        const exact = await this.getById(id);
+        return exact ? [exact] : [];
+      }
+    }
+
+    const stripped = clean.startsWith('@') ? clean.slice(1) : clean;
+    const pattern = `%${escapeLike(stripped.toLowerCase())}%`;
+    const rows = await this.db.all<UserRow>(
+      `SELECT * FROM users
+        WHERE LOWER(COALESCE(username, '')) LIKE ? ESCAPE '\\'
+           OR LOWER(first_name) LIKE ? ESCAPE '\\'
+           OR LOWER(COALESCE(last_name, '')) LIKE ? ESCAPE '\\'
+        ORDER BY last_seen_at DESC, id DESC
+        LIMIT ?`,
+      [pattern, pattern, pattern, safeLimit],
+    );
+    return rows.map(toUser);
+  }
+
+  async count(): Promise<UserStats> {
+    const row = await this.db.get<{
+      total: number;
+      banned: number;
+      admins: number;
+      channel_admins: number;
+    }>(
       `SELECT COUNT(*) AS total,
               COALESCE(SUM(CASE WHEN is_banned = 1 THEN 1 ELSE 0 END), 0) AS banned,
-              COALESCE(SUM(CASE WHEN role = 'super_admin' THEN 1 ELSE 0 END), 0) AS admins
+              COALESCE(SUM(CASE WHEN role = 'super_admin' THEN 1 ELSE 0 END), 0) AS admins,
+              COALESCE(SUM(CASE WHEN role = 'channel_admin' THEN 1 ELSE 0 END), 0) AS channel_admins
          FROM users`,
     );
     return {
       total: Number(row?.total ?? 0),
       banned: Number(row?.banned ?? 0),
       admins: Number(row?.admins ?? 0),
+      channelAdmins: Number(row?.channel_admins ?? 0),
     };
+  }
+}
+
+function userFilterWhere(filter: UserListFilter): { where: string; params: SqlValue[] } {
+  switch (filter) {
+    case 'banned':
+      return { where: ' WHERE is_banned = 1', params: [] };
+    case 'user':
+    case 'channel_admin':
+    case 'super_admin':
+      return { where: ' WHERE role = ?', params: [filter] };
+    default:
+      return { where: '', params: [] };
   }
 }
 
@@ -162,6 +274,28 @@ export interface AuditEntryInput {
 export interface AuditEntry extends AuditEntryInput {
   id: number;
   createdAt: number;
+}
+
+interface AuditRow {
+  id: number;
+  actor_id: number | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  details: string | null;
+  created_at: number;
+}
+
+function toAuditEntry(r: AuditRow): AuditEntry {
+  return {
+    id: Number(r.id),
+    actorId: r.actor_id === null ? null : Number(r.actor_id),
+    action: r.action,
+    targetType: r.target_type,
+    targetId: r.target_id,
+    details: r.details ? (JSON.parse(r.details) as Record<string, unknown>) : null,
+    createdAt: Number(r.created_at),
+  };
 }
 
 export class AuditRepository {
@@ -186,24 +320,45 @@ export class AuditRepository {
   }
 
   async recent(limit = 20): Promise<AuditEntry[]> {
-    const rows = await this.db.all<{
-      id: number;
-      actor_id: number | null;
-      action: string;
-      target_type: string | null;
-      target_id: string | null;
-      details: string | null;
-      created_at: number;
-    }>('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?', [limit]);
-    return rows.map((r) => ({
-      id: Number(r.id),
-      actorId: r.actor_id === null ? null : Number(r.actor_id),
-      action: r.action,
-      targetType: r.target_type,
-      targetId: r.target_id,
-      details: r.details ? (JSON.parse(r.details) as Record<string, unknown>) : null,
-      createdAt: Number(r.created_at),
-    }));
+    const rows = await this.db.all<AuditRow>('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?', [
+      limit,
+    ]);
+    return rows.map(toAuditEntry);
+  }
+
+  async listPage(
+    page = 1,
+    pageSize = 10,
+    filter?: { actorId?: number; actionPrefix?: string },
+  ): Promise<PageResult<AuditEntry>> {
+    const clauses: string[] = [];
+    const params: SqlValue[] = [];
+    if (filter?.actorId !== undefined) {
+      clauses.push('actor_id = ?');
+      params.push(filter.actorId);
+    }
+    if (filter?.actionPrefix) {
+      clauses.push("action LIKE ? ESCAPE '\\'");
+      params.push(`${escapeLike(filter.actionPrefix)}%`);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const countRow = await this.db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM audit_log${where}`,
+      params,
+    );
+    const total = Number(countRow?.n ?? 0);
+    const norm = normalizePage(page, total, pageSize);
+    const rows = await this.db.all<AuditRow>(
+      `SELECT * FROM audit_log${where} ORDER BY id DESC LIMIT ? OFFSET ?`,
+      [...params, pageSize, norm.offset],
+    );
+    return {
+      items: rows.map(toAuditEntry),
+      total,
+      page: norm.page,
+      pageSize,
+      totalPages: norm.totalPages,
+    };
   }
 }
 
@@ -267,6 +422,15 @@ export class SqlKvStore implements KvStore {
 
   async delete(key: string): Promise<void> {
     await this.db.run('DELETE FROM kv WHERE key = ?', [key]);
+  }
+
+  async pruneExpired(limit = 1000): Promise<number> {
+    const res = await this.db.run(
+      `DELETE FROM kv WHERE key IN (
+         SELECT key FROM kv WHERE expires_at IS NOT NULL AND expires_at <= ? LIMIT ?)`,
+      [this.clock.now(), limit],
+    );
+    return res.rowsAffected;
   }
 }
 

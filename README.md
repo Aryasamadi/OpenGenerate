@@ -2,7 +2,7 @@
 
 An open-source, AI-powered Telegram content automation and publishing platform built from a single, runtime-agnostic TypeScript core.
 
-> **Status:** Phase 0 (Foundation) — core domain architecture, dialect-neutral storage & migrations, durable lease-based job queue, edit-in-place Telegram panel UI (English & Persian), self-hosted Node.js 22 / Docker runtime (SQLite & PostgreSQL), and Telegram Serverless (`tgcloud`) bundler with automated stripped-isolate portability tests.
+> **Status:** Phase 1 complete — portable core architecture, dialect-neutral storage & incremental migrations (`0001`–`0002`), durable lease-based job queue, RBAC & user management, support tickets, language-scoped mandatory channel membership, live Persian/English UI text editor with Telegram HTML validation, global automation switch, stateful edit-in-place panel UI with pagination, self-hosted Node.js 22 / Docker runtime (SQLite & PostgreSQL), and Telegram Serverless (`tgcloud`) bundler with stripped-isolate portability tests.
 
 ---
 
@@ -85,7 +85,7 @@ Because Telegram Serverless runs in a restricted V8 isolate (verified against `c
 ## Roadmap
 
 - **Phase 0 (Done):** Monorepo, OSS governance, dialect-neutral schema & migrator, durable lease-based job queue, WebCrypto `SecretBox`, edit-in-place panel UI (`en`/`fa`), Node/Docker runtime, Telegram Serverless bundler, CI & portability guard.
-- **Phase 1:** Full user management, RBAC, ban/unban UI, audit log viewer, dynamic i18n overrides.
+- **Phase 1 (Done):** Identity & RBAC (`user` / `channel_admin` / `super_admin`), user search/filter/pagination, ban/unban with self & bootstrap-admin protection, support ticket threads with localized admin replies, language-scoped mandatory channel membership with KV caching & invalidation, live Persian/English UI text editor with Telegram HTML validation, global automation switch, and paginated audit log viewer.
 - **Phase 2:** Subscription plans, quotas, atomic single-statement wallet ledger, Telegram Stars checkout & refunds, promo codes, referrals, optional manual-receipt module (off by default, with Telegram policy warning).
 - **Phase 3:** Channel registration, ownership & bot-permission verification, multi-channel workspace, one-time transfer/recovery tokens.
 - **Phase 4:** Content ingestion (RSS/Atom, JSON API, XML sitemaps, configurable HTML extraction), source test-run, deduplication.

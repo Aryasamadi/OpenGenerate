@@ -1,13 +1,28 @@
 export { type AppDependencies, createApp, type OpenGenerateApp } from './app.js';
-export { inlineButton, PanelManager, type ScreenView } from './bot/panel.js';
-export { type BotContext, BotRouter } from './bot/screens.js';
+export { type DialogState, DialogStore } from './bot/dialog.js';
 export {
+  inlineButton,
+  PanelManager,
+  paginationRow,
+  type ScreenView,
+  urlButton,
+} from './bot/panel.js';
+export { type BotContext, BotRouter } from './bot/router.js';
+export {
+  ALL_MESSAGE_KEYS,
+  createTranslator,
+  getDefaultTemplate,
+  type HtmlValidationResult,
+  isMessageKey,
   isSupportedLocale,
   type Locale,
   type MessageKey,
   resolveLocale,
   SUPPORTED_LOCALES,
+  type TranslateVars,
+  type Translator,
   t,
+  validateTelegramHtml,
 } from './i18n/index.js';
 export { type EnqueueOptions, type Job, JobQueue, type JobStatus } from './jobs/queue.js';
 export {
@@ -42,6 +57,25 @@ export {
   sha256Hex,
   timingSafeEqual,
 } from './security/crypto.js';
+export { DomainError, type DomainErrorCode } from './services/errors.js';
+export {
+  type AddMandatoryChannelInput,
+  MandatoryChannelService,
+  type MembershipCheckResult,
+} from './services/mandatory-channels.js';
+export {
+  type GlobalAutomationSetting,
+  PlatformSettingsService,
+} from './services/platform-settings.js';
+export {
+  MAX_ACTIVE_TICKETS_PER_USER,
+  MAX_TICKET_BODY_LEN,
+  MAX_TICKET_SUBJECT_LEN,
+  SupportService,
+  type TicketThread,
+} from './services/support.js';
+export { extractPlaceholders, type UiTextEntry, UiTextService } from './services/ui-texts.js';
+export { UserManagementService } from './services/user-management.js';
 export {
   createIndexSql,
   createTableSql,
@@ -58,18 +92,34 @@ export {
   type MigrationStep,
   migrations,
 } from './storage/migrations.js';
+export {
+  type LocaleScope,
+  type MandatoryChannel,
+  MandatoryChannelRepository,
+  type SupportMessage,
+  type SupportTicket,
+  SupportTicketRepository,
+  type TicketFilter,
+  type TicketStatus,
+  type UiTextOverride,
+  UiTextOverrideRepository,
+} from './storage/phase1-repositories.js';
 export { rewritePlaceholders } from './storage/placeholders.js';
 export {
   type AuditEntry,
   type AuditEntryInput,
   AuditRepository,
+  normalizePage,
+  type PageResult,
   SettingsRepository,
   SqlKvStore,
   UpdateDedupeRepository,
   type UpsertUserInput,
   type User,
+  type UserListFilter,
   UserRepository,
   type UserRole,
+  type UserStats,
 } from './storage/repositories.js';
 export {
   type ColumnDef,

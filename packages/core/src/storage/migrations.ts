@@ -131,6 +131,87 @@ export const migrations: Migration[] = [
       ),
     ],
   },
+  {
+    id: '0002_phase1_identity_support_i18n',
+    steps: [
+      { op: 'createIndex', table: 'users', index: index('idx_users_username', ['username']) },
+      {
+        op: 'createIndex',
+        table: 'users',
+        index: index('idx_users_banned', ['is_banned', 'updated_at']),
+      },
+      createTable(
+        table(
+          'ui_text_overrides',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.text('locale').notNull(), // en | fa
+            col.text('text_key').notNull(),
+            col.text('value').notNull(),
+            col.integer('updated_at').notNull(),
+            col.integer('updated_by'),
+          ],
+          [
+            uniqueIndex('uq_ui_text_locale_key', ['locale', 'text_key']),
+            index('idx_ui_text_locale', ['locale']),
+          ],
+        ),
+      ),
+      createTable(
+        table(
+          'support_tickets',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('user_id').notNull(),
+            col.text('subject').notNull(),
+            col.text('status').notNull().default('open'), // open | answered | closed
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+            col.integer('closed_at'),
+            col.integer('closed_by'),
+          ],
+          [
+            index('idx_tickets_user', ['user_id', 'updated_at']),
+            index('idx_tickets_status', ['status', 'updated_at']),
+          ],
+        ),
+      ),
+      createTable(
+        table(
+          'support_messages',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('ticket_id').notNull(),
+            col.integer('sender_id').notNull(),
+            col.text('sender_role').notNull(), // user | admin
+            col.text('body').notNull(),
+            col.integer('created_at').notNull(),
+          ],
+          [index('idx_ticket_msgs_ticket', ['ticket_id', 'id'])],
+        ),
+      ),
+      createTable(
+        table(
+          'mandatory_channels',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.text('chat_id').notNull(), // numeric -100... or @username
+            col.text('title').notNull(),
+            col.text('invite_url').notNull(),
+            col.text('locale_scope').notNull().default('all'), // all | en | fa
+            col.integer('is_active').notNull().default(1),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+            col.integer('created_by'),
+          ],
+          [
+            uniqueIndex('uq_mandatory_chat_locale', ['chat_id', 'locale_scope']),
+            index('idx_mandatory_active', ['is_active', 'locale_scope']),
+          ],
+        ),
+      ),
+    ],
+  },
 ];
 
 /** Fold migrations into the current schema. Throws on inconsistent history. */
