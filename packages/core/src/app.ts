@@ -7,8 +7,10 @@ import type { Clock, HttpFetch, JobKicker, KvStore, Logger, SqlDriver } from './
 import type { SecretBox } from './security/crypto.js';
 import { AiService } from './services/ai.js';
 import { BillingService } from './services/billing.js';
+import { BroadcastService } from './services/broadcasts.js';
 import { ChannelService } from './services/channels.js';
 import { MandatoryChannelService } from './services/mandatory-channels.js';
+import { OpsService } from './services/ops.js';
 import { PipelineService } from './services/pipeline.js';
 import { PlanService } from './services/plans.js';
 import { PlatformSettingsService } from './services/platform-settings.js';
@@ -44,6 +46,7 @@ import {
 } from './storage/phase5-repositories.js';
 import { PostRepository } from './storage/phase6-repositories.js';
 import { QaInteractionRepository } from './storage/phase7-repositories.js';
+import { BroadcastRepository } from './storage/phase8-repositories.js';
 import {
   AuditRepository,
   SettingsRepository,
@@ -95,6 +98,9 @@ export interface OpenGenerateApp {
   readonly pipeline: PipelineService;
   readonly qaInteractions: QaInteractionRepository;
   readonly qa: QaService;
+  readonly broadcastRepo: BroadcastRepository;
+  readonly broadcasts: BroadcastService;
+  readonly ops: OpsService;
   /** Process one Telegram Update (idempotent by update_id). */
   handleUpdate(update: Update): Promise<{ deduplicated: boolean }>;
   /** Process one bounded batch of due background jobs. */
@@ -144,6 +150,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
 
   const posts = new PostRepository(deps.db, clock);
   const qaInteractions = new QaInteractionRepository(deps.db, clock);
+  const broadcastRepo = new BroadcastRepository(deps.db, clock);
 
   const jobs = new JobQueue(deps.db, clock, deps.kicker);
   const runner = new JobRunner(jobs, clock, logger);
@@ -256,6 +263,17 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     plans,
     platformSettings,
   );
+  const broadcasts = new BroadcastService(broadcastRepo, audit, jobs, deps.api, logger, userMgmt);
+  const ops = new OpsService(
+    deps.db,
+    clock,
+    jobs,
+    aiUsageRepo,
+    broadcastRepo,
+    audit,
+    platformSettings,
+    userMgmt,
+  );
 
   // Built-in system & content pipeline jobs
   runner.register('system.ping', async (payload, { job }) => {
@@ -312,6 +330,15 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     await qa.processInteraction(interactionId);
   });
 
+  runner.register('broadcast.step', async (payload, ctx) => {
+    const broadcastId =
+      payload && typeof payload === 'object' && 'broadcastId' in payload
+        ? Number((payload as { broadcastId: unknown }).broadcastId)
+        : 0;
+    if (!Number.isSafeInteger(broadcastId) || broadcastId <= 0) return;
+    await broadcasts.processBatch(broadcastId, (delaySec) => ctx.reschedule(delaySec));
+  });
+
   runner.register('system.maintenance', async () => {
     const prunedUpdates = await dedupe.pruneOlderThan(7 * 86400);
     const prunedJobs = await jobs.purgeFinished(14 * 86400);
@@ -357,6 +384,8 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     ai,
     pipeline,
     qa,
+    broadcasts,
+    ops,
   });
 
   return {
@@ -385,6 +414,9 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     pipeline,
     qaInteractions,
     qa,
+    broadcastRepo,
+    broadcasts,
+    ops,
 
     async handleUpdate(update: Update): Promise<{ deduplicated: boolean }> {
       if (typeof update.update_id === 'number') {

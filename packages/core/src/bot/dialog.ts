@@ -3,6 +3,7 @@ import type { Locale, MessageKey } from '../i18n/index.js';
 import type { SourceKind } from '../ingestion/types.js';
 import type { KvStore } from '../ports.js';
 import type { LocaleScope } from '../storage/phase1-repositories.js';
+import type { BroadcastAudience } from '../storage/phase8-repositories.js';
 
 export type DialogState =
   | { kind: 'support_subject' }
@@ -52,6 +53,7 @@ export type DialogState =
   | { kind: 'admin_plan_edit'; planId: number }
   | { kind: 'admin_promo_create' }
   | { kind: 'admin_receipt_reject'; receiptId: number }
+  | { kind: 'admin_broadcast_body'; audience: BroadcastAudience }
   | {
       kind: 'admin_text_edit';
       locale: Locale;

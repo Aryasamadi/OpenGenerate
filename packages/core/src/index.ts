@@ -37,6 +37,7 @@ export {
   extractForwardedChannelId,
 } from './bot/channel-handlers.js';
 export { type DialogState, DialogStore } from './bot/dialog.js';
+export { OpsBotHandlers, type OpsHandlerDeps } from './bot/ops-handlers.js';
 export {
   inlineButton,
   PanelManager,
@@ -118,7 +119,14 @@ export {
   type SitemapUrlEntry,
   titleFromUrlSlug,
 } from './ingestion/xml.js';
-export { type EnqueueOptions, type Job, JobQueue, type JobStatus } from './jobs/queue.js';
+export {
+  type EnqueueOptions,
+  type Job,
+  type JobDetail,
+  JobQueue,
+  type JobQueueHealth,
+  type JobStatus,
+} from './jobs/queue.js';
 export {
   computeBackoff,
   type JobContext,
@@ -201,6 +209,11 @@ export {
   type PaidOrderOutcome,
 } from './services/billing.js';
 export {
+  BroadcastService,
+  type BroadcastStepResult,
+  DEFAULT_BROADCAST_BATCH_SIZE,
+} from './services/broadcasts.js';
+export {
   ChannelService,
   type IssuedChannelToken,
   isValidTimezone,
@@ -213,6 +226,13 @@ export {
   MandatoryChannelService,
   type MembershipCheckResult,
 } from './services/mandatory-channels.js';
+export {
+  type FailingSourceSummary,
+  type HealthVerdict,
+  OpsService,
+  type PlatformStatsReport,
+  type SystemHealthReport,
+} from './services/ops.js';
 export {
   type EndToEndTestResult,
   PipelineService,
@@ -367,6 +387,12 @@ export {
   QaInteractionRepository,
   type QaInteractionStatus,
 } from './storage/phase7-repositories.js';
+export {
+  type Broadcast,
+  type BroadcastAudience,
+  BroadcastRepository,
+  type BroadcastStatus,
+} from './storage/phase8-repositories.js';
 export { rewritePlaceholders } from './storage/placeholders.js';
 export {
   type AuditEntry,

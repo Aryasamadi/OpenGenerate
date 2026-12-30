@@ -771,6 +771,84 @@ export const en = {
   qa_history_empty:
     'No discussion Q&amp;A interactions yet. Enable Q&amp;A and reply to a channel post in the linked discussion group to test it live.',
 
+  // Phase 8 — Super-Admin Broadcasts, System Health, DLQ & Operational Reports
+  btn_admin_broadcasts: '📣 Broadcasts',
+  btn_admin_health: '🩺 System Health',
+  btn_admin_report: '📊 Platform Report',
+  ops_bcast_title: '📣 <b>Platform Broadcasts</b>',
+  ops_bcast_summary: 'Total campaigns: <code>{total}</code> (Page {page}/{totalPages})',
+  ops_bcast_empty:
+    'No platform announcements created yet. Tap <b>New Announcement</b> to compose one.',
+  btn_ops_bcast_new: '➕ New Announcement',
+  ops_bcast_audience_prompt:
+    '📣 <b>New Platform Announcement</b>\n\nSelect the target audience segment:',
+  btn_ops_aud_all: '👥 All Active Users',
+  btn_ops_aud_ch: '📢 Channel Admins',
+  btn_ops_aud_fa: '🇮🇷 Persian (FA)',
+  btn_ops_aud_en: '🇬🇧 English (EN)',
+  btn_ops_aud_sub: '⭐ Active Subscribers',
+  ops_bcast_body_prompt:
+    '✍️ <b>Compose Announcement</b>\n• Audience: <b>{audience}</b> (~<code>{count}</code> recipients)\n\nSend the message text (supports Telegram HTML: <code>&lt;b&gt;</code>, <code>&lt;i&gt;</code>, <code>&lt;code&gt;</code>, <code>&lt;a&gt;</code>). You will see a full preview before anything is sent:',
+  ops_bcast_detail_meta:
+    '📣 <b>Broadcast #{id}</b>\n' +
+    '• Status: <b>{status}</b> · Audience: <b>{audience}</b>\n' +
+    '• Progress: <code>{sent} / {total}</code> sent · 🚫 <code>{blocked}</code> blocked · ⚠️ <code>{failed}</code> failed',
+  ops_bcast_err_line: '\n• Last Note: <i>{error}</i>',
+  ops_bcast_preview_hdr: '\n\n——— <b>Message Preview</b> ———\n',
+  btn_ops_bcast_send: '🚀 Send Now',
+  btn_ops_bcast_cancel: '🛑 Stop / Cancel',
+  ops_bcast_launched_toast: '🚀 Broadcast queued for flood-safe delivery!',
+  ops_bcast_cancelled_toast: 'Broadcast cancelled.',
+  ops_health_title: '🩺 <b>System Health &amp; Operations</b>',
+  ops_health_verdict_healthy: '🟢 HEALTHY',
+  ops_health_verdict_degraded: '🟡 DEGRADED',
+  ops_health_verdict_critical: '🔴 CRITICAL',
+  ops_health_body:
+    '• Verdict: <b>{verdict}</b> · Global Automation: <b>{auto}</b>\n' +
+    '• <b>Job Queue:</b> <code>{queued}</code> queued (<code>{overdue}</code> overdue) · <code>{running}</code> running (<code>{expired}</code> stale) · <code>{dead}</code> dead\n' +
+    '• <b>Channels:</b> <code>{chActive}</code> active · <code>{chPaused}</code> paused · <code>{chErr}</code> perm errors\n' +
+    '• <b>Sources:</b> <code>{srcActive}/{srcTotal}</code> active · <code>{srcFail}</code> failing\n' +
+    '• <b>Posts:</b> <code>{postPub24}</code> pub (24h) · <code>{postRev}</code> review · <code>{postSched}</code> sched · <code>{postFail}</code> failed · <code>{postUnc}</code> uncertain\n' +
+    '• <b>Q&amp;A (24h):</b> <code>{qaAns}</code> answered · <code>{qaFail}</code> failed · <code>{qaQuota}</code> quota · avg <code>{qaLat}ms</code>\n' +
+    '• <b>Public AI:</b> <code>{aiActive}/{aiTotal}</code> active · <code>{aiOpen}</code> circuit-open · <code>{aiDeg}</code> degraded · 24h err <code>{aiErr24}/{aiReq24}</code>\n' +
+    '• <b>Broadcasts:</b> <code>{bcActive}</code> active · <code>{bcDone}</code> completed',
+  ops_health_alerts_hdr: '\n\n⚠️ <b>Active Alerts:</b>\n',
+  ops_health_failing_src_hdr: '\n\n📡 <b>Top Failing Sources:</b>\n',
+  btn_ops_dlq: '💀 Dead Jobs ({count})',
+  btn_ops_maint: '🧹 Run Maintenance',
+  ops_maint_triggered_toast: '🧹 Maintenance job queued!',
+  ops_dlq_title: '💀 <b>Dead-Letter Jobs</b>',
+  ops_dlq_summary: 'Dead jobs: <code>{total}</code> (Page {page}/{totalPages})',
+  ops_dlq_empty: '✅ No dead-letter jobs! The queue is completely clean.',
+  btn_ops_dlq_retry_one: '🔄 Retry #{id}',
+  btn_ops_dlq_retry_all: '♻️ Retry All Dead',
+  btn_ops_dlq_purge: '🗑️ Purge Dead',
+  ops_dlq_retried_one: '🔄 Job #{id} re-queued.',
+  ops_dlq_retried_all: '♻️ Re-queued {count} dead job(s).',
+  ops_dlq_purged: '🗑️ Purged {count} dead job(s).',
+  ops_report_title: '📊 <b>Platform Statistics &amp; Executive Report</b>',
+  ops_report_body:
+    '<b>👥 Users &amp; Growth</b>\n' +
+    '• Total: <code>{uTotal}</code> (+<code>{uNew24}</code> 24h / +<code>{uNew7}</code> 7d)\n' +
+    '• Active: <code>{uAct24}</code> (24h) / <code>{uAct7}</code> (7d)\n' +
+    '• Roles: <code>{uChAdm}</code> ch-admins · <code>{uSAdm}</code> super-admins · <code>{uBan}</code> banned\n' +
+    '• Languages: FA <code>{uFa}</code> · EN <code>{uEn}</code> · Unset <code>{uUnset}</code>\n\n' +
+    '<b>💳 Monetization &amp; Subscriptions</b>\n' +
+    '• Active Subscriptions: <code>{subAct}</code> · Pending Receipts: <code>{recPend}</code>\n' +
+    '• Paid Orders: <code>{ord24}</code> (24h) / <code>{ord7}</code> (7d)\n' +
+    '• Stars Revenue: <code>{rev7} XTR</code> (7d) / <code>{rev30} XTR</code> (30d)\n' +
+    '• Wallet Credits Circulating: <code>{walBal}</code>\n\n' +
+    '<b>📡 Content Automation &amp; Q&amp;A</b>\n' +
+    '• Active Channels: <code>{chAct}/{chTot}</code> · Active Sources: <code>{srcAct}</code>\n' +
+    '• Discovered Items: <code>{it24}</code> (24h) / <code>{it7}</code> (7d)\n' +
+    '• Published Posts: <code>{p24}</code> (24h) / <code>{p7}</code> (7d) / <code>{pAll}</code> total · <code>{pRev}</code> in review\n' +
+    '• Discussion Q&amp;A: <code>{q24}</code> (24h) / <code>{q7}</code> (7d)\n\n' +
+    '<b>🤖 AI Consumption</b>\n' +
+    '• 24h: <code>{aiReq24}</code> reqs ({aiOkPct24}% ok) · <code>{aiTok24}</code> tokens · ~<code>{aiCost24}</code>\n' +
+    '• 7d: <code>{aiReq7}</code> reqs · <code>{aiTok7}</code> tokens · ~<code>{aiCost7}</code>\n\n' +
+    '<b>🛠️ Operations</b>\n' +
+    '• Open Tickets: <code>{tkOpen}</code> · Mandatory Channels: <code>{mship}</code> · Custom Texts: <code>{uiTxt}</code> · Broadcasts Done: <code>{bcDone}</code>',
+
   // Guards & errors
   banned_notice: '⛔ Your account has been suspended.\n{reason}',
   banned_no_reason: 'Contact support if you believe this is a mistake.',

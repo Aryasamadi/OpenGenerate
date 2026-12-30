@@ -305,6 +305,24 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
               cid: number,
             ) => Promise<{ page: { total: number; items: Array<{ status: string }> } }>;
           };
+          broadcasts: {
+            createDraft: (
+              uid: number,
+              aud: string,
+              html: string,
+            ) => Promise<{ id: number; status: string }>;
+            launchBroadcast: (uid: number, id: number) => Promise<{ id: number; status: string }>;
+            getBroadcast: (
+              uid: number,
+              id: number,
+            ) => Promise<{ status: string; sentCount: number }>;
+          };
+          ops: {
+            getSystemHealth: (uid: number) => Promise<{ verdict: string }>;
+            getPlatformReport: (
+              uid: number,
+            ) => Promise<{ users: { total: number }; ops: { broadcastsCompleted: number } }>;
+          };
         };
       };
 
@@ -567,7 +585,21 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       expect(qaHist.page.total).toBe(1);
       expect(qaHist.page.items[0]?.status).toBe('answered');
 
-      // Verify schema.js contains all Phase 1–7 tables and zero foreign keys
+      // 10. Phase 8: Super-Admin Broadcast, System Health & Platform Report inside stripped V8 isolate!
+      const svBcast = await app.broadcasts.createDraft(99, 'all', '<b>Isolate Announcement</b>');
+      await app.broadcasts.launchBroadcast(99, svBcast.id);
+      await app.tickJobs({ batchSize: 10, leaseSeconds: 90 });
+      const doneSvBcast = await app.broadcasts.getBroadcast(99, svBcast.id);
+      expect(doneSvBcast.status).toBe('completed');
+      expect(doneSvBcast.sentCount).toBeGreaterThanOrEqual(1);
+
+      const svHealth = await app.ops.getSystemHealth(99);
+      expect(svHealth.verdict).toBe('healthy');
+      const svReport = await app.ops.getPlatformReport(99);
+      expect(svReport.users.total).toBeGreaterThanOrEqual(1);
+      expect(svReport.ops.broadcastsCompleted).toBe(1);
+
+      // Verify schema.js contains all Phase 1–8 tables and zero foreign keys
       const tgSchema = readFileSync(join(outDir, 'tgcloud/schema.js'), 'utf8');
       expect(tgSchema).toContain("export const supportTickets = table('support_tickets'");
       expect(tgSchema).toContain("export const mandatoryChannels = table('mandatory_channels'");
@@ -585,6 +617,7 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       expect(tgSchema).toContain("export const aiUsageLogs = table('ai_usage_logs'");
       expect(tgSchema).toContain("export const posts = table('posts'");
       expect(tgSchema).toContain("export const qaInteractions = table('qa_interactions'");
+      expect(tgSchema).toContain("export const broadcasts = table('broadcasts'");
       expect(tgSchema).not.toContain('.references(');
 
       rawDb.close();

@@ -17,9 +17,11 @@ import type { JobQueue } from '../jobs/queue.js';
 import type { Clock, KvStore, Logger } from '../ports.js';
 import type { AiService } from '../services/ai.js';
 import type { BillingService } from '../services/billing.js';
+import type { BroadcastService } from '../services/broadcasts.js';
 import type { ChannelService } from '../services/channels.js';
 import { DomainError } from '../services/errors.js';
 import type { MandatoryChannelService } from '../services/mandatory-channels.js';
+import type { OpsService } from '../services/ops.js';
 import type { PipelineService } from '../services/pipeline.js';
 import type { PlanService } from '../services/plans.js';
 import type { PlatformSettingsService } from '../services/platform-settings.js';
@@ -39,6 +41,7 @@ import { AiBotHandlers } from './ai-handlers.js';
 import { BillingBotHandlers } from './billing-handlers.js';
 import { ChannelBotHandlers, extractForwardedChannelId } from './channel-handlers.js';
 import { type DialogState, DialogStore } from './dialog.js';
+import { OpsBotHandlers } from './ops-handlers.js';
 import { inlineButton, PanelManager, type ScreenView } from './panel.js';
 import { PipelineBotHandlers } from './pipeline-handlers.js';
 import { QaBotHandlers } from './qa-handlers.js';
@@ -98,6 +101,8 @@ export interface BotContext {
   ai: AiService;
   pipeline: PipelineService;
   qa: QaService;
+  broadcasts: BroadcastService;
+  ops: OpsService;
 }
 
 export class BotRouter {
@@ -109,6 +114,7 @@ export class BotRouter {
   private readonly aiHandlers: AiBotHandlers;
   private readonly pipelineHandlers: PipelineBotHandlers;
   private readonly qaHandlers: QaBotHandlers;
+  private readonly opsHandlers: OpsBotHandlers;
 
   constructor(private readonly ctx: BotContext) {
     this.panel = new PanelManager(ctx.api, ctx.users, ctx.logger);
@@ -160,6 +166,11 @@ export class BotRouter {
       dialogs: this.dialogs,
       channels: ctx.channels,
       qa: ctx.qa,
+    });
+    this.opsHandlers = new OpsBotHandlers({
+      dialogs: this.dialogs,
+      broadcasts: ctx.broadcasts,
+      ops: ctx.ops,
     });
   }
 
@@ -436,7 +447,8 @@ export class BotRouter {
           parts[1] === 'pa' ||
           parts[1] === 'pe' ||
           parts[1] === 'pra' ||
-          parts[1] === 'rcx'));
+          parts[1] === 'rcx' ||
+          parts[1] === 'bca'));
     if (!keepDialog) {
       await this.dialogs.clear(user.id);
     }
@@ -639,6 +651,8 @@ export class BotRouter {
     if (billingRes) return billingRes;
     const channelRes = await this.channelHandlers.handleAdminChannelCallback(user, parts, tr);
     if (channelRes) return channelRes;
+    const opsRes = await this.opsHandlers.handleAdminCallback(user, parts, tr);
+    if (opsRes) return opsRes;
 
     const action = parts[1] ?? 'home';
     switch (action) {
@@ -934,6 +948,11 @@ export class BotRouter {
       const qaView = await this.qaHandlers.handleDialogInput(user, message, dialog, tr);
       if (qaView) {
         await this.panel.render(user, chatId, qaView, { mode: 'fresh' });
+        return;
+      }
+      const opsView = await this.opsHandlers.handleDialogInput(user, message, dialog, tr);
+      if (opsView) {
+        await this.panel.render(user, chatId, opsView, { mode: 'fresh' });
         return;
       }
 

@@ -717,6 +717,37 @@ export const migrations: Migration[] = [
       ),
     ],
   },
+  {
+    id: '0009_phase8_broadcasts_ops',
+    steps: [
+      createTable(
+        table(
+          'broadcasts',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('created_by').notNull(),
+            col.text('target_audience').notNull().default('all'), // all | channel_admins | locale_fa | locale_en | active_subs
+            col.text('body_html').notNull(),
+            col.text('status').notNull().default('draft'), // draft | queued | running | completed | cancelled | failed
+            col.integer('total_recipients').notNull().default(0),
+            col.integer('sent_count').notNull().default(0),
+            col.integer('blocked_count').notNull().default(0),
+            col.integer('failed_count').notNull().default(0),
+            col.integer('last_cursor_user_id').notNull().default(0),
+            col.text('last_error'),
+            col.integer('started_at'),
+            col.integer('finished_at'),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            index('idx_broadcasts_status_created', ['status', 'created_at']),
+            index('idx_broadcasts_created', ['created_at']),
+          ],
+        ),
+      ),
+    ],
+  },
 ];
 
 /** Fold migrations into the current schema. Throws on inconsistent history. */

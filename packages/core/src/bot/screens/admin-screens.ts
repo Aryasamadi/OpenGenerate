@@ -76,11 +76,19 @@ export function renderAdminDashboard(data: AdminDashboardData, tr: Translator): 
         inlineButton(tr('btn_admin_mandatory'), 'adm:ml:1'),
       ],
       [
-        inlineButton(tr('btn_admin_texts'), 'adm:xl:en:a:1'),
+        inlineButton(tr('btn_admin_broadcasts'), 'adm:bcl:1'),
+        inlineButton(tr('btn_admin_health'), 'adm:hlt'),
+      ],
+      [
+        inlineButton(tr('btn_admin_report'), 'adm:rep'),
         inlineButton(tr('btn_admin_audit'), 'adm:aud:1'),
       ],
-      [inlineButton(autoBtn, 'adm:auto'), inlineButton(tr('btn_admin_test_job'), 'adm:ping')],
-      [inlineButton(tr('btn_refresh'), 'adm:home'), inlineButton(tr('btn_back_home'), 'home')],
+      [inlineButton(tr('btn_admin_texts'), 'adm:xl:en:a:1'), inlineButton(autoBtn, 'adm:auto')],
+      [
+        inlineButton(tr('btn_admin_test_job'), 'adm:ping'),
+        inlineButton(tr('btn_refresh'), 'adm:home'),
+      ],
+      [inlineButton(tr('btn_back_home'), 'home')],
     ],
   };
 }

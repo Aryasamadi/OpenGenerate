@@ -195,6 +195,141 @@ export class JobQueue {
     return out;
   }
 
+  /** Detailed queue health including overdue queued jobs, expired leases, and per-kind breakdown. */
+  async detailedHealth(): Promise<JobQueueHealth> {
+    const now = this.clock.now();
+    const [counts, overdueRow, expiredRow, kindRows] = await Promise.all([
+      this.stats(),
+      this.db.get<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM jobs WHERE status = 'queued' AND run_at < ?",
+        [now - 300],
+      ),
+      this.db.get<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM jobs WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < ?",
+        [now],
+      ),
+      this.db.all<{ kind: string; status: JobStatus; n: number }>(
+        "SELECT kind, status, COUNT(*) AS n FROM jobs WHERE status IN ('queued', 'running', 'dead') GROUP BY kind, status ORDER BY kind ASC",
+      ),
+    ]);
+
+    const kindMap = new Map<
+      string,
+      { kind: string; queued: number; running: number; dead: number }
+    >();
+    for (const r of kindRows) {
+      let entry = kindMap.get(r.kind);
+      if (!entry) {
+        entry = { kind: r.kind, queued: 0, running: 0, dead: 0 };
+        kindMap.set(r.kind, entry);
+      }
+      if (r.status === 'queued') entry.queued = Number(r.n);
+      else if (r.status === 'running') entry.running = Number(r.n);
+      else if (r.status === 'dead') entry.dead = Number(r.n);
+    }
+
+    return {
+      counts,
+      overdueQueued: Number(overdueRow?.n ?? 0),
+      expiredLeases: Number(expiredRow?.n ?? 0),
+      byKind: [...kindMap.values()],
+    };
+  }
+
+  async listByStatus(
+    status: JobStatus,
+    page = 1,
+    pageSize = 6,
+  ): Promise<{
+    items: JobDetail[];
+    total: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  }> {
+    const safeSize = Math.max(1, Math.floor(pageSize));
+    const countRow = await this.db.get<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM jobs WHERE status = ?',
+      [status],
+    );
+    const total = Number(countRow?.n ?? 0);
+    const totalPages = Math.max(1, Math.ceil(total / safeSize));
+    const clamped = Math.min(totalPages, Math.max(1, Math.floor(page || 1)));
+    const offset = (clamped - 1) * safeSize;
+
+    const rows = await this.db.all<JobDetailRow>(
+      `SELECT id, kind, payload, status, priority, run_at, attempts, max_attempts,
+              lease_token, concurrency_key, last_error, created_at, updated_at, finished_at
+         FROM jobs
+        WHERE status = ?
+        ORDER BY updated_at DESC, id DESC
+        LIMIT ? OFFSET ?`,
+      [status, safeSize, offset],
+    );
+
+    return {
+      items: rows.map(toJobDetail),
+      total,
+      page: clamped,
+      pageSize: safeSize,
+      totalPages,
+    };
+  }
+
+  /** Re-queue a single dead-letter job (single-statement atomic transition). */
+  async retryDeadJob(jobId: number): Promise<boolean> {
+    const now = this.clock.now();
+    const res = await this.db.run(
+      `UPDATE jobs
+          SET status = 'queued',
+              attempts = 0,
+              run_at = ?,
+              last_error = NULL,
+              lease_until = NULL,
+              lease_token = NULL,
+              finished_at = NULL,
+              updated_at = ?
+        WHERE id = ? AND status = 'dead'`,
+      [now, now, jobId],
+    );
+    if (res.rowsAffected === 1 && this.kicker) {
+      await this.kicker.kick(0).catch(() => undefined);
+    }
+    return res.rowsAffected === 1;
+  }
+
+  /** Re-queue up to `limit` dead-letter jobs cleanly. */
+  async retryAllDead(limit = 100): Promise<number> {
+    const now = this.clock.now();
+    const res = await this.db.run(
+      `UPDATE jobs
+          SET status = 'queued',
+              attempts = 0,
+              run_at = ?,
+              last_error = NULL,
+              lease_until = NULL,
+              lease_token = NULL,
+              finished_at = NULL,
+              updated_at = ?
+        WHERE id IN (SELECT id FROM jobs WHERE status = 'dead' ORDER BY id ASC LIMIT ?)`,
+      [now, now, limit],
+    );
+    if (res.rowsAffected > 0 && this.kicker) {
+      await this.kicker.kick(0).catch(() => undefined);
+    }
+    return res.rowsAffected;
+  }
+
+  /** Permanently delete up to `limit` dead-letter jobs. */
+  async purgeDead(limit = 500): Promise<number> {
+    const res = await this.db.run(
+      `DELETE FROM jobs WHERE id IN (
+         SELECT id FROM jobs WHERE status = 'dead' ORDER BY id ASC LIMIT ?)`,
+      [limit],
+    );
+    return res.rowsAffected;
+  }
+
   /** Delete finished jobs older than `olderThanSeconds`. Bounded per call to keep runs short. */
   async purgeFinished(olderThanSeconds: number, limit = 500): Promise<number> {
     const cutoff = this.clock.now() - olderThanSeconds;
@@ -205,4 +340,35 @@ export class JobQueue {
     );
     return res.rowsAffected;
   }
+}
+
+export interface JobDetail extends Job {
+  lastError: string | null;
+  createdAt: number;
+  updatedAt: number;
+  finishedAt: number | null;
+}
+
+export interface JobQueueHealth {
+  counts: Record<JobStatus, number>;
+  overdueQueued: number;
+  expiredLeases: number;
+  byKind: Array<{ kind: string; queued: number; running: number; dead: number }>;
+}
+
+interface JobDetailRow extends JobRow {
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
+  finished_at: number | null;
+}
+
+function toJobDetail(r: JobDetailRow): JobDetail {
+  return {
+    ...toJob(r),
+    lastError: r.last_error,
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+    finishedAt: r.finished_at === null ? null : Number(r.finished_at),
+  };
 }

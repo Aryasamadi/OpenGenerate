@@ -755,6 +755,83 @@ export const fa: MessageCatalog = {
   qa_history_empty:
     'هنوز تعامل پرسش‌وپاسخی ثبت نشده است. پس از فعال‌سازی، در گروه بحث روی یک پست ریپلای بزنید.',
 
+  // Phase 8 — Super-Admin Broadcasts, System Health, DLQ & Operational Reports
+  btn_admin_broadcasts: '📣 اعلان همگانی',
+  btn_admin_health: '🩺 سلامت سیستم',
+  btn_admin_report: '📊 گزارش جامع',
+  ops_bcast_title: '📣 <b>اعلان‌های همگانی پلتفرم</b>',
+  ops_bcast_summary: 'کل کمپین‌ها: <code>{total}</code> (صفحه {page}/{totalPages})',
+  ops_bcast_empty: 'هنوز اعلان همگانی ثبت نشده است. برای ایجاد، <b>اعلان جدید</b> را بزنید.',
+  btn_ops_bcast_new: '➕ اعلان جدید',
+  ops_bcast_audience_prompt:
+    '📣 <b>ایجاد اعلان همگانی جدید</b>\n\nگروه مخاطبان هدف را انتخاب کنید:',
+  btn_ops_aud_all: '👥 همه کاربران فعال',
+  btn_ops_aud_ch: '📢 ادمین‌های کانال',
+  btn_ops_aud_fa: '🇮🇷 فارسی‌زبان‌ها',
+  btn_ops_aud_en: '🇬🇧 انگلیسی‌زبان‌ها',
+  btn_ops_aud_sub: '⭐ مشترکین فعال',
+  ops_bcast_body_prompt:
+    '✍️ <b>نگارش متن اعلان</b>\n• مخاطبان: <b>{audience}</b> (حدود <code>{count}</code> کاربر)\n\nمتن پیام را ارسال کنید (پشتیبانی از HTML تلگرام: <code>&lt;b&gt;</code>، <code>&lt;i&gt;</code>، <code>&lt;code&gt;</code>، <code>&lt;a&gt;</code>). پیش از ارسال، پیش‌نمایش کامل نمایش داده می‌شود:',
+  ops_bcast_detail_meta:
+    '📣 <b>اعلان #{id}</b>\n' +
+    '• وضعیت: <b>{status}</b> · مخاطب: <b>{audience}</b>\n' +
+    '• پیشرفت: <code>{sent} / {total}</code> ارسال‌شده · 🚫 <code>{blocked}</code> مسدود/بلاک · ⚠️ <code>{failed}</code> خطا',
+  ops_bcast_err_line: '\n• آخرین یادداشت: <i>{error}</i>',
+  ops_bcast_preview_hdr: '\n\n——— <b>پیش‌نمایش پیام</b> ———\n',
+  btn_ops_bcast_send: '🚀 شروع ارسال',
+  btn_ops_bcast_cancel: '🛑 توقف / لغو',
+  ops_bcast_launched_toast: '🚀 اعلان در صف ارسال ضد-فلاد قرار گرفت!',
+  ops_bcast_cancelled_toast: 'ارسال اعلان لغو شد.',
+  ops_health_title: '🩺 <b>سلامت سیستم و عملیات</b>',
+  ops_health_verdict_healthy: '🟢 سالم (HEALTHY)',
+  ops_health_verdict_degraded: '🟡 نیازمند توجه (DEGRADED)',
+  ops_health_verdict_critical: '🔴 بحرانی (CRITICAL)',
+  ops_health_body:
+    '• وضعیت کل: <b>{verdict}</b> · اتوماسیون سراسری: <b>{auto}</b>\n' +
+    '• <b>صف کارها:</b> <code>{queued}</code> در صف (<code>{overdue}</code> معوق) · <code>{running}</code> در اجرا (<code>{expired}</code> منقضی) · <code>{dead}</code> خطادار (Dead)\n' +
+    '• <b>کانال‌ها:</b> <code>{chActive}</code> فعال · <code>{chPaused}</code> متوقف · <code>{chErr}</code> خطای دسترسی\n' +
+    '• <b>منابع:</b> <code>{srcActive}/{srcTotal}</code> فعال · <code>{srcFail}</code> دارای خطا\n' +
+    '• <b>پست‌ها:</b> <code>{postPub24}</code> انتشار (۲۴س) · <code>{postRev}</code> صف بررسی · <code>{postSched}</code> زمان‌بندی · <code>{postFail}</code> خطا · <code>{postUnc}</code> نامشخص\n' +
+    '• <b>پرسش‌وپاسخ (۲۴س):</b> <code>{qaAns}</code> پاسخ · <code>{qaFail}</code> خطا · <code>{qaQuota}</code> سهمیه · میانگین <code>{qaLat}ms</code>\n' +
+    '• <b>هوش مصنوعی عمومی:</b> <code>{aiActive}/{aiTotal}</code> فعال · <code>{aiOpen}</code> مدار باز · <code>{aiDeg}</code> افت کیفیت · خطای ۲۴س <code>{aiErr24}/{aiReq24}</code>\n' +
+    '• <b>اعلان‌ها:</b> <code>{bcActive}</code> در حال ارسال · <code>{bcDone}</code> تکمیل‌شده',
+  ops_health_alerts_hdr: '\n\n⚠️ <b>هشدارهای فعال:</b>\n',
+  ops_health_failing_src_hdr: '\n\n📡 <b>منابع دارای بیشترین خطا:</b>\n',
+  btn_ops_dlq: '💀 کارهای خطادار ({count})',
+  btn_ops_maint: '🧹 اجرای پاک‌سازی اکنون',
+  ops_maint_triggered_toast: '🧹 جاب نگهداری و پاک‌سازی در صف قرار گرفت!',
+  ops_dlq_title: '💀 <b>صف کارهای خطادار (Dead-Letter)</b>',
+  ops_dlq_summary: 'کارهای Dead: <code>{total}</code> (صفحه {page}/{totalPages})',
+  ops_dlq_empty: '✅ هیچ کار خطاداری وجود ندارد! صف کاملاً سالم است.',
+  btn_ops_dlq_retry_one: '🔄 تلاش مجدد #{id}',
+  btn_ops_dlq_retry_all: '♻️ تلاش مجدد همه',
+  btn_ops_dlq_purge: '🗑️ پاک‌کردن همه',
+  ops_dlq_retried_one: '🔄 جاب #{id} دوباره به صف بازگشت.',
+  ops_dlq_retried_all: '♻️ تعداد {count} جاب خطادار دوباره به صف برگشت.',
+  ops_dlq_purged: '🗑️ تعداد {count} جاب خطادار حذف شد.',
+  ops_report_title: '📊 <b>گزارش جامع آمار و عملیات پلتفرم</b>',
+  ops_report_body:
+    '<b>👥 کاربران و رشد</b>\n' +
+    '• کل کاربران: <code>{uTotal}</code> (+<code>{uNew24}</code> ۲۴س / +<code>{uNew7}</code> ۷روز)\n' +
+    '• کاربران فعال: <code>{uAct24}</code> (۲۴س) / <code>{uAct7}</code> (۷روز)\n' +
+    '• نقش‌ها: <code>{uChAdm}</code> ادمین کانال · <code>{uSAdm}</code> سوپرادمین · <code>{uBan}</code> مسدود\n' +
+    '• زبان‌ها: فارسی <code>{uFa}</code> · انگلیسی <code>{uEn}</code> · نامشخص <code>{uUnset}</code>\n\n' +
+    '<b>💳 اشتراک‌ها و مالی</b>\n' +
+    '• اشتراک‌های فعال: <code>{subAct}</code> · رسیدهای در انتظار: <code>{recPend}</code>\n' +
+    '• سفارش‌های موفق: <code>{ord24}</code> (۲۴س) / <code>{ord7}</code> (۷روز)\n' +
+    '• درآمد Stars: <code>{rev7} XTR</code> (۷روز) / <code>{rev30} XTR</code> (۳۰روز)\n' +
+    '• اعتبار کل کیف‌پول‌ها: <code>{walBal}</code>\n\n' +
+    '<b>📡 اتوماسیون محتوا و پرسش‌وپاسخ</b>\n' +
+    '• کانال‌های فعال: <code>{chAct}/{chTot}</code> · منابع فعال: <code>{srcAct}</code>\n' +
+    '• مطالب کشف‌شده: <code>{it24}</code> (۲۴س) / <code>{it7}</code> (۷روز)\n' +
+    '• پست‌های منتشرشده: <code>{p24}</code> (۲۴س) / <code>{p7}</code> (۷روز) / <code>{pAll}</code> کل · <code>{pRev}</code> در صف بررسی\n' +
+    '• پاسخ‌های Q&amp;A گروه: <code>{q24}</code> (۲۴س) / <code>{q7}</code> (۷روز)\n\n' +
+    '<b>🤖 مصرف هوش مصنوعی</b>\n' +
+    '• ۲۴ ساعت: <code>{aiReq24}</code> درخواست ({aiOkPct24}% موفق) · <code>{aiTok24}</code> توکن · ~<code>{aiCost24}</code>\n' +
+    '• ۷ روز: <code>{aiReq7}</code> درخواست · <code>{aiTok7}</code> توکن · ~<code>{aiCost7}</code>\n\n' +
+    '<b>🛠️ عملیات پشتیبانی</b>\n' +
+    '• تیکت‌های باز: <code>{tkOpen}</code> · عضویت اجباری فعال: <code>{mship}</code> · متن‌های سفارشی: <code>{uiTxt}</code> · اعلان‌های تکمیل‌شده: <code>{bcDone}</code>',
+
   banned_notice: '⛔ حساب کاربری شما مسدود شده است.\n{reason}',
   banned_no_reason: 'در صورت اشتباه با پشتیبانی تماس بگیرید.',
   dialog_cancelled: 'عملیات لغو شد.',

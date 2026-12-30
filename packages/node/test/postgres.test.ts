@@ -374,6 +374,25 @@ describe.skipIf(!PG_URL)('PostgreSQL driver contract (Phase 0 + Phase 1)', () =>
       );
       expect(threadHist).toHaveLength(1);
       expect(threadHist[0]?.answerHtml).toContain('Single-statement atomic');
+
+      // Phase 8: Broadcast atomic launch race, System Health & Platform Stats Report on Postgres 16
+      const pgDraft = await aiApp.broadcasts.createDraft(1001, 'all', '<b>PG16 Broadcast</b>');
+      const launchRace = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          aiApp.broadcastRepo.markQueued(pgDraft.id, pgDraft.totalRecipients),
+        ),
+      );
+      expect(launchRace.filter((r) => r !== null)).toHaveLength(1);
+      expect(launchRace.filter((r) => r === null)).toHaveLength(4);
+
+      const pgHealth = await aiApp.ops.getSystemHealth(1001);
+      expect(pgHealth.channels.active).toBeGreaterThanOrEqual(1);
+      expect(pgHealth.jobs.counts.queued).toBeGreaterThanOrEqual(0);
+
+      const pgReport = await aiApp.ops.getPlatformReport(1001);
+      expect(pgReport.users.total).toBeGreaterThanOrEqual(2);
+      expect(pgReport.automation.postsPublishedAllTime).toBeGreaterThanOrEqual(1);
+      expect(pgReport.automation.qaAnswered24h).toBeGreaterThanOrEqual(1);
     } finally {
       await db.close();
     }
