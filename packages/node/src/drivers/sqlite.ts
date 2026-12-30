@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import type { MigratableDriver, SqlRunResult, SqlValue } from '@channel-pilot/core';
+import type { MigratableDriver, SqlRunResult, SqlValue } from '@opengenerate/core';
 
 const HAS_RETURNING = /\bRETURNING\b/i;
 

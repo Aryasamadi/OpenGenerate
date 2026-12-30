@@ -25,7 +25,7 @@ export interface AppDependencies {
   superAdminIds?: Iterable<number>;
 }
 
-export interface ChannelPilotApp {
+export interface OpenGenerateApp {
   readonly users: UserRepository;
   readonly audit: AuditRepository;
   readonly settings: SettingsRepository;
@@ -43,7 +43,7 @@ export interface ChannelPilotApp {
 
 const systemClock: Clock = { now: () => Math.floor(Date.now() / 1000) };
 
-export function createApp(deps: AppDependencies): ChannelPilotApp {
+export function createApp(deps: AppDependencies): OpenGenerateApp {
   const clock = deps.clock ?? systemClock;
   const logger = deps.logger ?? createConsoleLogger('info');
   const kv = deps.kv ?? new SqlKvStore(deps.db, clock);

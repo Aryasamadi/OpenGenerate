@@ -11,8 +11,8 @@ COPY packages/tgcloud/package.json packages/tgcloud/
 RUN pnpm install --frozen-lockfile || pnpm install
 
 COPY packages/ packages/
-RUN pnpm --filter @channel-pilot/node build
-RUN pnpm --filter @channel-pilot/node deploy --prod /prod
+RUN pnpm --filter @opengenerate/node build
+RUN pnpm --filter @opengenerate/node deploy --prod /prod
 
 FROM node:22-slim AS runtime
 WORKDIR /app

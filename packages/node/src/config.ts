@@ -1,10 +1,10 @@
-import { type LogLevel, SecretBox } from '@channel-pilot/core';
+import { type LogLevel, SecretBox } from '@opengenerate/core';
 import { z } from 'zod';
 
 const EnvSchema = z.object({
   BOT_TOKEN: z.string().min(10, 'BOT_TOKEN is required'),
   DATABASE_URL: z.string().optional(),
-  SQLITE_PATH: z.string().default('./data/channel-pilot.db'),
+  SQLITE_PATH: z.string().default('./data/opengenerate.db'),
   SUPER_ADMIN_IDS: z.string().default(''),
   ENCRYPTION_KEY: z.string().optional(),
   RUN_MODE: z.enum(['polling', 'webhook']).default('polling'),

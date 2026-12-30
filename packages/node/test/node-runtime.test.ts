@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp, createConsoleLogger, migrate } from '@channel-pilot/core';
+import { createApp, createConsoleLogger, migrate } from '@opengenerate/core';
 import { describe, expect, it } from 'vitest';
 import { SqliteDriver } from '../src/drivers/sqlite.js';
 import { createNodeFetch } from '../src/http-fetch.js';
@@ -11,7 +11,7 @@ import { HttpBotApi } from '../src/telegram-http.js';
 
 describe('Node runtime adapters', () => {
   it('supports SQLite online backup via VACUUM INTO', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'cp-test-'));
+    const dir = mkdtempSync(join(tmpdir(), 'og-test-'));
     try {
       const src = join(dir, 'main.db');
       const bak = join(dir, 'backup.db');

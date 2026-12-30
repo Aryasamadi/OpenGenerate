@@ -1,3 +1,4 @@
+import type { Update } from '@grammyjs/types';
 import {
   type BotApi,
   type BotMethod,
@@ -6,8 +7,7 @@ import {
   createApp,
   createConsoleLogger,
   migrate,
-} from '@channel-pilot/core';
-import type { Update } from '@grammyjs/types';
+} from '@opengenerate/core';
 import { describe, expect, it } from 'vitest';
 import { SqliteDriver } from '../../node/src/drivers/sqlite.js';
 
@@ -83,7 +83,7 @@ describe('bot UI flows, edit-in-place panel & RBAC', () => {
     await app.handleUpdate(msgUpdate(1, 200, '/start'));
     const sendsAfterStart = calls.filter((c) => c.method === 'sendMessage');
     expect(sendsAfterStart).toHaveLength(1);
-    expect(sendsAfterStart[0]?.params?.text).toContain('Welcome to ChannelPilot');
+    expect(sendsAfterStart[0]?.params?.text).toContain('Welcome to OpenGenerate');
 
     // Duplicate update_id is ignored
     const dup = await app.handleUpdate(msgUpdate(1, 200, '/start'));

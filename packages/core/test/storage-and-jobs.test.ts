@@ -14,7 +14,7 @@ import {
   SqlKvStore,
   UpdateDedupeRepository,
   UserRepository,
-} from '@channel-pilot/core';
+} from '@opengenerate/core';
 import { describe, expect, it } from 'vitest';
 import { SqliteDriver } from '../../node/src/drivers/sqlite.js';
 

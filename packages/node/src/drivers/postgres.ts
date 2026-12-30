@@ -3,7 +3,7 @@ import {
   rewritePlaceholders,
   type SqlRunResult,
   type SqlValue,
-} from '@channel-pilot/core';
+} from '@opengenerate/core';
 import { Pool } from 'pg';
 
 export class PostgresDriver implements MigratableDriver {

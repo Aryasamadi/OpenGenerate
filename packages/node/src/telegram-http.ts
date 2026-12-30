@@ -5,7 +5,7 @@ import {
   type BotResult,
   TelegramApiError,
   type UploadFile,
-} from '@channel-pilot/core';
+} from '@opengenerate/core';
 
 interface TelegramEnvelope<T> {
   ok: boolean;

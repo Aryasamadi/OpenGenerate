@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import vm from 'node:vm';
-import { migrate } from '@channel-pilot/core';
+import { migrate } from '@opengenerate/core';
 import { describe, expect, it } from 'vitest';
 import { SqliteDriver } from '../../node/src/drivers/sqlite.js';
 import { buildTgCloudTarget, validateTgCloudBundle } from '../src/build.js';
@@ -38,7 +38,7 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
 
       const rawDb = new DatabaseSync(':memory:');
       // Apply the SQLite DDL via a thin SqliteDriver? Simpler: reuse SqliteDriver-like helper
-      const { migrationSql, migrations } = await import('@channel-pilot/core');
+      const { migrationSql, migrations } = await import('@opengenerate/core');
       for (const m of migrations) {
         for (const s of migrationSql(m, 'sqlite')) rawDb.exec(s);
       }

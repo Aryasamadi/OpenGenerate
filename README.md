@@ -1,4 +1,4 @@
-# ChannelPilot
+# OpenGenerate
 
 An open-source, AI-powered Telegram content automation and publishing platform built from a single, runtime-agnostic TypeScript core.
 
@@ -31,7 +31,7 @@ docker compose up -d --build
 - **Scale-out database:** start with the bundled PostgreSQL profile:
 
   ```bash
-  DATABASE_URL=postgres://channelpilot:changeme@postgres:5432/channelpilot \
+  DATABASE_URL=postgres://opengenerate:changeme@postgres:5432/opengenerate \
     docker compose --profile postgres up -d --build
   ```
 - **Health endpoint:** `GET http://127.0.0.1:3000/healthz`
@@ -43,7 +43,7 @@ Requirements: Node.js ≥ 22.13, `pnpm` 10+.
 ```bash
 pnpm install
 cp .env.example .env        # set BOT_TOKEN and SUPER_ADMIN_IDS
-pnpm --filter @channel-pilot/node exec tsx src/cli.ts keygen   # paste into ENCRYPTION_KEY
+pnpm --filter @opengenerate/node exec tsx src/cli.ts keygen   # paste into ENCRYPTION_KEY
 pnpm dev
 ```
 

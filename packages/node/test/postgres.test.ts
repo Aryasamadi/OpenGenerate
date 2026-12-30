@@ -1,4 +1,4 @@
-import { JobQueue, migrate, UserRepository } from '@channel-pilot/core';
+import { JobQueue, migrate, UserRepository } from '@opengenerate/core';
 import { describe, expect, it } from 'vitest';
 import { PostgresDriver } from '../src/drivers/postgres.js';
 

@@ -4,12 +4,12 @@ export const fa: MessageCatalog = {
   lang_name_en: '🇬🇧 English',
   lang_name_fa: '🇮🇷 فارسی',
 
-  onboarding_title: '👋 <b>به ChannelPilot خوش آمدید</b>',
+  onboarding_title: '👋 <b>به OpenGenerate خوش آمدید</b>',
   onboarding_body:
     'پلتفرم هوشمند خودکارسازی و انتشار محتوای تلگرام.\n\nبرای شروع، زبان رابط کاربری را انتخاب کنید:',
   lang_saved: 'زبان به فارسی تغییر یافت.',
 
-  home_title: '✈️ <b>ChannelPilot</b>',
+  home_title: '✈️ <b>OpenGenerate</b>',
   home_greeting: 'سلام، {name}.',
   home_subtitle: 'کانال‌ها، منابع محتوا، پردازش هوش مصنوعی و زمان‌بندی انتشار را یک‌جا مدیریت کنید.',
   home_role_admin: '🛡️ نقش: <b>مدیر ارشد</b>',

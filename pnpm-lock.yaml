@@ -38,12 +38,12 @@ importers:
 
   packages/node:
     dependencies:
-      '@channel-pilot/core':
-        specifier: workspace:*
-        version: link:../core
       '@grammyjs/types':
         specifier: ^3.22.0
         version: 3.28.0
+      '@opengenerate/core':
+        specifier: workspace:*
+        version: link:../core
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -57,12 +57,12 @@ importers:
 
   packages/tgcloud:
     dependencies:
-      '@channel-pilot/core':
-        specifier: workspace:*
-        version: link:../core
       '@grammyjs/types':
         specifier: ^3.22.0
         version: 3.28.0
+      '@opengenerate/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 

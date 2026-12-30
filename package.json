@@ -1,5 +1,5 @@
 {
-  "name": "channel-pilot",
+  "name": "opengenerate",
   "private": true,
   "version": "0.1.0",
   "description": "Open-source, AI-powered Telegram content automation & publishing platform.",
@@ -16,10 +16,10 @@
     "format": "biome format --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dev": "pnpm --filter @channel-pilot/node dev",
-    "start": "pnpm --filter @channel-pilot/node start",
-    "migrate": "pnpm --filter @channel-pilot/node migrate",
-    "build:tgcloud": "pnpm --filter @channel-pilot/tgcloud build"
+    "dev": "pnpm --filter @opengenerate/node dev",
+    "start": "pnpm --filter @opengenerate/node start",
+    "migrate": "pnpm --filter @opengenerate/node migrate",
+    "build:tgcloud": "pnpm --filter @opengenerate/tgcloud build"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",

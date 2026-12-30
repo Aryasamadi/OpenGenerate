@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a bug in ChannelPilot
+description: Report a bug in OpenGenerate
 labels: ["bug"]
 body:
   - type: dropdown

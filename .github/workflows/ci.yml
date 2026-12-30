@@ -15,7 +15,7 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_DB: channelpilot_test
+          POSTGRES_DB: opengenerate_test
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports:
@@ -40,4 +40,4 @@ jobs:
       - run: pnpm build
       - run: pnpm test
         env:
-          TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/channelpilot_test
+          TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/opengenerate_test

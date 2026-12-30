@@ -4,7 +4,7 @@ import {
   type MigratableDriver,
   migrate,
   SecretBox,
-} from '@channel-pilot/core';
+} from '@opengenerate/core';
 import { loadConfig } from './config.js';
 import { PostgresDriver } from './drivers/postgres.js';
 import { SqliteDriver } from './drivers/sqlite.js';
@@ -30,7 +30,7 @@ async function cmdMigrate(): Promise<void> {
   const logger = createConsoleLogger((process.env.LOG_LEVEL as 'info') ?? 'info');
   const driver = openDriver(
     process.env.DATABASE_URL,
-    process.env.SQLITE_PATH ?? './data/channel-pilot.db',
+    process.env.SQLITE_PATH ?? './data/opengenerate.db',
   );
   try {
     const res = await migrate(driver, Math.floor(Date.now() / 1000));
@@ -46,7 +46,7 @@ async function cmdBackup(dest?: string): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const sqlitePath = process.env.SQLITE_PATH ?? './data/channel-pilot.db';
+  const sqlitePath = process.env.SQLITE_PATH ?? './data/opengenerate.db';
   const out = dest ?? `./data/backup-${Math.floor(Date.now() / 1000)}.db`;
   const driver = new SqliteDriver(sqlitePath);
   try {
@@ -63,7 +63,7 @@ async function cmdStart(): Promise<void> {
 
   if (!process.env.ENCRYPTION_KEY) {
     logger.warn('config.ephemeral_encryption_key', {
-      hint: 'Set ENCRYPTION_KEY (generate with `channel-pilot keygen`) before storing secrets.',
+      hint: 'Set ENCRYPTION_KEY (generate with `opengenerate keygen`) before storing secrets.',
     });
   }
 

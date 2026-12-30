@@ -5,7 +5,7 @@ import {
   SecretBox,
   sha256Hex,
   timingSafeEqual,
-} from '@channel-pilot/core';
+} from '@opengenerate/core';
 import { describe, expect, it } from 'vitest';
 
 describe('security primitives', () => {

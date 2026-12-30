@@ -4,13 +4,13 @@ export const en = {
   lang_name_fa: '🇮🇷 فارسی',
 
   // Onboarding
-  onboarding_title: '👋 <b>Welcome to ChannelPilot</b>',
+  onboarding_title: '👋 <b>Welcome to OpenGenerate</b>',
   onboarding_body:
     'AI-powered Telegram content automation and publishing.\n\nChoose your preferred language to continue:',
   lang_saved: 'Language updated to English.',
 
   // Home
-  home_title: '✈️ <b>ChannelPilot</b>',
+  home_title: '✈️ <b>OpenGenerate</b>',
   home_greeting: 'Hello, {name}.',
   home_subtitle:
     'Manage your Telegram channels, content sources, AI workflows, and publishing schedules from one place.',

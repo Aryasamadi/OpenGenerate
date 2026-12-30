@@ -5,7 +5,7 @@ services:
     env_file:
       - .env
     environment:
-      SQLITE_PATH: /app/data/channel-pilot.db
+      SQLITE_PATH: /app/data/opengenerate.db
       PORT: "3000"
     volumes:
       - bot-data:/app/data
@@ -20,19 +20,19 @@ services:
       - ALL
 
   # Optional PostgreSQL profile for larger / multi-worker deployments:
-  #   DATABASE_URL=postgres://channelpilot:changeme@postgres:5432/channelpilot docker compose --profile postgres up -d
+  #   DATABASE_URL=postgres://opengenerate:changeme@postgres:5432/opengenerate docker compose --profile postgres up -d
   postgres:
     image: postgres:16-alpine
     profiles: ["postgres"]
     restart: unless-stopped
     environment:
-      POSTGRES_DB: channelpilot
-      POSTGRES_USER: channelpilot
+      POSTGRES_DB: opengenerate
+      POSTGRES_USER: opengenerate
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
     volumes:
       - pg-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U channelpilot"]
+      test: ["CMD-SHELL", "pg_isready -U opengenerate"]
       interval: 10s
       timeout: 5s
       retries: 5

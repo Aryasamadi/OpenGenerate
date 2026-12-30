@@ -3,7 +3,6 @@ import {
   type BotMethod,
   type BotParams,
   type BotResult,
-  type ChannelPilotApp,
   createApp,
   createConsoleLogger,
   type HttpFetch,
@@ -12,13 +11,14 @@ import {
   type JobKicker,
   type KvStore,
   type LogLevel,
+  type OpenGenerateApp,
   rewritePlaceholders,
   type SqlDriver,
   type SqlRunResult,
   type SqlValue,
   TelegramApiError,
   type UploadFile,
-} from '@channel-pilot/core';
+} from '@opengenerate/core';
 import { api, BotApiError, db, InputFile, kv, fetch as sdkFetch, tasks } from 'sdk';
 
 export interface TgCloudDeployConfig {
@@ -147,7 +147,7 @@ const tgcloudKicker: JobKicker = {
   },
 };
 
-export function createTgCloudApp(config: TgCloudDeployConfig): ChannelPilotApp {
+export function createTgCloudApp(config: TgCloudDeployConfig): OpenGenerateApp {
   return createApp({
     db: tgcloudDb,
     api: tgcloudApi,

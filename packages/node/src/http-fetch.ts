@@ -1,4 +1,4 @@
-import type { HttpFetch, HttpRequestInit, HttpResponseLike } from '@channel-pilot/core';
+import type { HttpFetch, HttpRequestInit, HttpResponseLike } from '@opengenerate/core';
 
 const MAX_RESPONSE_BYTES = 30 * 1024 * 1024; // Align with Telegram Serverless 30 MB cap.
 

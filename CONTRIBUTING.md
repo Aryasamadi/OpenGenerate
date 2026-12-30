@@ -1,6 +1,6 @@
-# Contributing to ChannelPilot
+# Contributing to OpenGenerate
 
-Thank you for your interest in contributing! ChannelPilot is built to be approachable, portable, and long-term maintainable.
+Thank you for your interest in contributing! OpenGenerate is built to be approachable, portable, and long-term maintainable.
 
 ## Development Setup
 

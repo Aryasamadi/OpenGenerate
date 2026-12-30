@@ -1,4 +1,4 @@
-export { type AppDependencies, type ChannelPilotApp, createApp } from './app.js';
+export { type AppDependencies, createApp, type OpenGenerateApp } from './app.js';
 export { inlineButton, PanelManager, type ScreenView } from './bot/panel.js';
 export { type BotContext, BotRouter } from './bot/screens.js';
 export {

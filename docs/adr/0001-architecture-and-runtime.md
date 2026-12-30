@@ -2,7 +2,7 @@
 
 ## Context
 
-ChannelPilot must run from one codebase on both self-hosted servers (Docker / VPS / Kubernetes) and Telegram Serverless (`tgcloud`), while remaining approachable to open-source contributors.
+OpenGenerate must run from one codebase on both self-hosted servers (Docker / VPS / Kubernetes) and Telegram Serverless (`tgcloud`), while remaining approachable to open-source contributors.
 
 ## Decision
 

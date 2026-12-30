@@ -1,12 +1,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { Update } from '@grammyjs/types';
 import {
   type BotApi,
-  type ChannelPilotApp,
   type JobKicker,
   type Logger,
+  type OpenGenerateApp,
   timingSafeEqual,
-} from '@channel-pilot/core';
-import type { Update } from '@grammyjs/types';
+} from '@opengenerate/core';
 
 const MAX_WEBHOOK_BYTES = 2 * 1024 * 1024; // 2 MB
 
@@ -17,7 +17,7 @@ export interface ServerOptions {
   webhookSecret?: string;
   enableWebhook: boolean;
   pingDb: () => Promise<void>;
-  app: ChannelPilotApp;
+  app: OpenGenerateApp;
   logger: Logger;
 }
 
@@ -160,7 +160,7 @@ export class PollingLoop {
 
   constructor(
     private readonly api: BotApi,
-    private readonly app: ChannelPilotApp,
+    private readonly app: OpenGenerateApp,
     private readonly logger: Logger,
     private readonly timeoutSeconds = 25,
   ) {}
@@ -225,14 +225,14 @@ export class WorkerLoop implements JobKicker {
   private timer: NodeJS.Timeout | null = null;
   private wakeResolve: (() => void) | null = null;
   private loopPromise: Promise<void> | null = null;
-  private app: ChannelPilotApp | null = null;
+  private app: OpenGenerateApp | null = null;
 
   constructor(
     private readonly pollMs: number,
     private readonly logger: Logger,
   ) {}
 
-  attach(app: ChannelPilotApp): void {
+  attach(app: OpenGenerateApp): void {
     this.app = app;
   }
 
@@ -262,7 +262,7 @@ export class WorkerLoop implements JobKicker {
     await this.loopPromise;
   }
 
-  private async run(app: ChannelPilotApp): Promise<void> {
+  private async run(app: OpenGenerateApp): Promise<void> {
     let lastMaint = 0;
     while (this.running) {
       try {
