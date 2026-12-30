@@ -220,6 +220,68 @@ describe.skipIf(!PG_URL)('PostgreSQL driver contract (Phase 0 + Phase 1)', () =>
       const pollRes = await srcApp.sources.pollSourceManual(recipientUid, pgSrc.id);
       expect(pollRes.status).toBe('ok');
       expect(pollRes.insertedCount).toBe(1);
+
+      // Phase 5: custom-base-URL AI provider (optional model) + remote catalog search + completion + health report on Postgres 16
+      const aiApp = createApp({
+        db,
+        api: {
+          async call() {
+            return true as never;
+          },
+        },
+        fetch: async (url) => {
+          if (url === 'https://pg-ai.example.com/v1/models') {
+            return {
+              status: 200,
+              ok: true,
+              url,
+              headers: { get: () => 'application/json' },
+              text: async () =>
+                JSON.stringify({
+                  data: [
+                    { id: 'gpt-4o-mini', name: 'GPT-4o Mini', context_length: 128000 },
+                    { id: 'deepseek-chat:free', name: 'DeepSeek Free', context_length: 64000 },
+                  ],
+                }),
+              json: async () => ({}) as never,
+            };
+          }
+          return {
+            status: 200,
+            ok: true,
+            url,
+            headers: { get: () => 'application/json' },
+            text: async () =>
+              JSON.stringify({
+                choices: [{ message: { content: 'PG16 AI OK' }, finish_reason: 'stop' }],
+                usage: { prompt_tokens: 15, completion_tokens: 5 },
+              }),
+            json: async () => ({}) as never,
+          };
+        },
+        clock,
+        logger: createConsoleLogger('error'),
+        secretBox: pgSecretBox,
+        superAdminIds: [1001],
+      });
+
+      const pgProv = await aiApp.ai.createProvider(1001, {
+        scope: 'public',
+        name: 'PG Custom Gateway',
+        adapter: 'openai_compat',
+        baseUrl: 'https://pg-ai.example.com/v1/',
+        apiKey: 'pg-ai-key',
+      });
+      const browse = await aiApp.ai.browseProviderModels(1001, pgProv.id, { query: 'deepseek' });
+      expect(browse.page.total).toBe(1);
+      await aiApp.ai.toggleCatalogModel(1001, pgProv.id, browse.page.items[0]!.catalogIndex);
+      const exec = await aiApp.ai.complete({
+        operation: 'process',
+        messages: [{ role: 'user', content: 'Test on Postgres 16' }],
+      });
+      expect(exec.text).toBe('PG16 AI OK');
+      const health = await aiApp.ai.getHealthReport(1001);
+      expect(health.usage24h.okRequests).toBeGreaterThanOrEqual(1);
     } finally {
       await db.close();
     }

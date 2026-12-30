@@ -15,6 +15,7 @@ import {
 } from '../i18n/index.js';
 import type { JobQueue } from '../jobs/queue.js';
 import type { Clock, KvStore, Logger } from '../ports.js';
+import type { AiService } from '../services/ai.js';
 import type { BillingService } from '../services/billing.js';
 import type { ChannelService } from '../services/channels.js';
 import { DomainError } from '../services/errors.js';
@@ -32,6 +33,7 @@ import type { LocaleScope } from '../storage/phase1-repositories.js';
 import type { AuditRepository, User, UserRepository, UserRole } from '../storage/repositories.js';
 import type { BotApi } from '../telegram/api.js';
 import { escapeHtml } from '../telegram/html.js';
+import { AiBotHandlers } from './ai-handlers.js';
 import { BillingBotHandlers } from './billing-handlers.js';
 import { ChannelBotHandlers, extractForwardedChannelId } from './channel-handlers.js';
 import { type DialogState, DialogStore } from './dialog.js';
@@ -89,6 +91,7 @@ export interface BotContext {
   billing: BillingService;
   channels: ChannelService;
   sources: SourceService;
+  ai: AiService;
 }
 
 export class BotRouter {
@@ -97,6 +100,7 @@ export class BotRouter {
   private readonly billingHandlers: BillingBotHandlers;
   private readonly channelHandlers: ChannelBotHandlers;
   private readonly sourceHandlers: SourceBotHandlers;
+  private readonly aiHandlers: AiBotHandlers;
 
   constructor(private readonly ctx: BotContext) {
     this.panel = new PanelManager(ctx.api, ctx.users, ctx.logger);
@@ -130,6 +134,15 @@ export class BotRouter {
       dialogs: this.dialogs,
       channels: ctx.channels,
       sources: ctx.sources,
+    });
+    this.aiHandlers = new AiBotHandlers({
+      api: ctx.api,
+      kv: ctx.kv,
+      clock: ctx.clock,
+      logger: ctx.logger,
+      dialogs: this.dialogs,
+      channels: ctx.channels,
+      ai: ctx.ai,
     });
   }
 
@@ -384,6 +397,12 @@ export class BotRouter {
           parts[1] === 'sg' ||
           parts[1] === 'pr')) ||
       (route === 'src' && (parts[1] === 'ak' || parts[1] === 'c' || parts[1] === 'k')) ||
+      (route === 'ai' &&
+        (parts[1] === 'ap' ||
+          parts[1] === 'bu' ||
+          parts[1] === 'ak' ||
+          parts[1] === 'bs' ||
+          parts[1] === 'ma')) ||
       ((route === 'adm' || route === 'admin') &&
         (parts[1] === 'us' ||
           parts[1] === 'ub' ||
@@ -433,6 +452,13 @@ export class BotRouter {
         }
         case 'src': {
           const res = await this.sourceHandlers.handleCallback(user, parts, tr);
+          view = res.view;
+          toast = res.toast;
+          alert = res.alert ?? false;
+          break;
+        }
+        case 'ai': {
+          const res = await this.aiHandlers.handleCallback(user, parts, tr);
           view = res.view;
           toast = res.toast;
           alert = res.alert ?? false;
@@ -856,6 +882,11 @@ export class BotRouter {
       );
       if (sourceView) {
         await this.panel.render(user, chatId, sourceView, { mode: 'fresh' });
+        return;
+      }
+      const aiView = await this.aiHandlers.handleDialogInput(user, chatId, message, dialog, tr);
+      if (aiView) {
+        await this.panel.render(user, chatId, aiView, { mode: 'fresh' });
         return;
       }
 

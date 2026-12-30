@@ -540,6 +540,98 @@ export const migrations: Migration[] = [
       ),
     ],
   },
+  {
+    id: '0006_phase5_ai_infrastructure',
+    steps: [
+      createTable(
+        table(
+          'ai_providers',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.text('scope').notNull().default('public'), // public | channel
+            col.integer('channel_id'), // NULL for public; channel.id for BYOK private
+            col.text('name').notNull(),
+            col.text('adapter').notNull(), // openai_compat | anthropic | gemini
+            col.text('base_url').notNull(),
+            col.text('api_key_enc'), // AES-256-GCM SecretBox envelope with scoped AAD
+            col.text('extra_headers_enc'), // Optional encrypted extra headers JSON
+            col.integer('priority').notNull().default(100), // lower runs first
+            col.integer('is_active').notNull().default(1),
+            col.integer('timeout_ms').notNull().default(30000),
+            col.integer('max_retries').notNull().default(1),
+            col.integer('consecutive_failures').notNull().default(0),
+            col.integer('circuit_open_until'),
+            col.text('last_error'),
+            col.integer('last_latency_ms'),
+            col.integer('last_success_at'),
+            col.integer('last_failure_at'),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            index('idx_ai_providers_scope_active', [
+              'scope',
+              'channel_id',
+              'is_active',
+              'priority',
+            ]),
+          ],
+        ),
+      ),
+      createTable(
+        table(
+          'ai_models',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('provider_id').notNull(),
+            col.text('model_id').notNull(),
+            col.text('display_name').notNull(),
+            col.text('role').notNull().default('default'), // default | fast | quality | qa
+            col.integer('priority').notNull().default(100),
+            col.integer('is_active').notNull().default(1),
+            col.integer('context_window'),
+            col.integer('max_output_tokens').notNull().default(2048),
+            col.integer('input_cents_per_1m').notNull().default(0),
+            col.integer('output_cents_per_1m').notNull().default(0),
+            col.integer('supports_json').notNull().default(1),
+            col.integer('consecutive_failures').notNull().default(0),
+            col.text('last_error'),
+            col.integer('created_at').notNull(),
+            col.integer('updated_at').notNull(),
+          ],
+          [
+            uniqueIndex('uq_ai_models_provider_model', ['provider_id', 'model_id']),
+            index('idx_ai_models_provider_active', ['provider_id', 'is_active', 'priority']),
+          ],
+        ),
+      ),
+      createTable(
+        table(
+          'ai_usage_logs',
+          [
+            col.integer('id').primaryKey({ autoIncrement: true }),
+            col.integer('provider_id').notNull(),
+            col.text('model_id').notNull(),
+            col.integer('channel_id'),
+            col.integer('user_id'),
+            col.text('operation').notNull(), // test | process | summarize | classify | qa
+            col.text('status').notNull(), // ok | error | invalid_output | timeout
+            col.integer('prompt_tokens').notNull().default(0),
+            col.integer('completion_tokens').notNull().default(0),
+            col.integer('estimated_cost_micros').notNull().default(0),
+            col.integer('latency_ms').notNull().default(0),
+            col.text('error_message'),
+            col.integer('created_at').notNull(),
+          ],
+          [
+            index('idx_ai_usage_created', ['created_at']),
+            index('idx_ai_usage_provider', ['provider_id', 'created_at']),
+            index('idx_ai_usage_channel', ['channel_id', 'created_at']),
+          ],
+        ),
+      ),
+    ],
+  },
 ];
 
 /** Fold migrations into the current schema. Throws on inconsistent history. */

@@ -1,4 +1,35 @@
+export {
+  type AiAdapterCallContext,
+  listAdapterModels,
+  normalizeAiBaseUrl,
+  runAdapterCompletion,
+} from './ai/adapters.js';
+export {
+  type CatalogFilterChip,
+  type CatalogSearchResult,
+  extractCatalogFamilies,
+  filterAndPaginateCatalog,
+} from './ai/catalog.js';
+export {
+  AI_PROVIDER_PRESETS,
+  type AiAdapterKind,
+  type AiChatMessage,
+  type AiCompletionRequest,
+  type AiCompletionResult,
+  type AiErrorCategory,
+  type AiModelRole,
+  type AiOperationKind,
+  AiProviderError,
+  type AiProviderPreset,
+  type AiProviderScope,
+  type AiUsageStatus,
+  defaultBaseUrlForAdapter,
+  extractJsonFromAiOutput,
+  getPresetByCode,
+  type RemoteModelInfo,
+} from './ai/types.js';
 export { type AppDependencies, createApp, type OpenGenerateApp } from './app.js';
+export { AiBotHandlers, type AiHandlerDeps } from './bot/ai-handlers.js';
 export { BillingBotHandlers, type BillingHandlerDeps } from './bot/billing-handlers.js';
 export {
   ChannelBotHandlers,
@@ -115,6 +146,15 @@ export {
   sha256Hex,
   timingSafeEqual,
 } from './security/crypto.js';
+export {
+  type AiBrowseModelsResult,
+  type AiExecutionOptions,
+  type AiExecutionResult,
+  type AiHealthReport,
+  type AiModelTestResult,
+  AiService,
+  type CreateAiProviderInput,
+} from './services/ai.js';
 export {
   BillingService,
   type ManualReceiptsConfig,
@@ -248,6 +288,16 @@ export {
   SourceRepository,
   stripSourceSecret,
 } from './storage/phase4-repositories.js';
+export {
+  type AiModel,
+  AiModelRepository,
+  type AiProvider,
+  AiProviderRepository,
+  type AiProviderWithSecrets,
+  AiUsageRepository,
+  type AiUsageSummary,
+  stripProviderSecrets,
+} from './storage/phase5-repositories.js';
 export { rewritePlaceholders } from './storage/placeholders.js';
 export {
   type AuditEntry,

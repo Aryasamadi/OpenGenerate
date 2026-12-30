@@ -1,3 +1,4 @@
+import type { AiAdapterKind, AiProviderScope } from '../ai/types.js';
 import type { Locale, MessageKey } from '../i18n/index.js';
 import type { SourceKind } from '../ingestion/types.js';
 import type { KvStore } from '../ports.js';
@@ -21,6 +22,24 @@ export type DialogState =
   | { kind: 'source_add_url'; channelId: number; sourceKind: SourceKind }
   | { kind: 'source_edit_config'; sourceId: number }
   | { kind: 'source_edit_creds'; sourceId: number }
+  | {
+      kind: 'ai_add_baseurl';
+      scope: AiProviderScope;
+      channelId: number | null;
+      adapter: AiAdapterKind;
+    }
+  | {
+      kind: 'ai_add_apikey';
+      scope: AiProviderScope;
+      channelId: number | null;
+      adapter: AiAdapterKind;
+      name: string;
+      baseUrl: string;
+    }
+  | { kind: 'ai_edit_baseurl'; providerId: number }
+  | { kind: 'ai_edit_key'; providerId: number }
+  | { kind: 'ai_model_search'; providerId: number }
+  | { kind: 'ai_model_manual'; providerId: number }
   | { kind: 'admin_user_search' }
   | { kind: 'admin_ban_reason'; targetUserId: number }
   | { kind: 'admin_wallet_adjust'; targetUserId: number }

@@ -5,6 +5,7 @@ import { JobRunner, type TickOptions, type TickResult } from './jobs/runner.js';
 import { createConsoleLogger } from './logging.js';
 import type { Clock, HttpFetch, JobKicker, KvStore, Logger, SqlDriver } from './ports.js';
 import type { SecretBox } from './security/crypto.js';
+import { AiService } from './services/ai.js';
 import { BillingService } from './services/billing.js';
 import { ChannelService } from './services/channels.js';
 import { MandatoryChannelService } from './services/mandatory-channels.js';
@@ -35,6 +36,11 @@ import {
 import { ChannelRepository, ChannelTokenRepository } from './storage/phase3-repositories.js';
 import { ContentItemRepository, SourceRepository } from './storage/phase4-repositories.js';
 import {
+  AiModelRepository,
+  AiProviderRepository,
+  AiUsageRepository,
+} from './storage/phase5-repositories.js';
+import {
   AuditRepository,
   SettingsRepository,
   SqlKvStore,
@@ -53,7 +59,7 @@ export interface AppDependencies {
   kicker?: JobKicker;
   /** Optional AES-256-GCM SecretBox for encrypted source credentials & private AI keys. */
   secretBox?: SecretBox;
-  /** Allow private/loopback URLs for content sources (off by default for SSRF protection). */
+  /** Allow private/loopback URLs for content sources & AI gateways (off by default for SSRF protection). */
   allowPrivateSourceUrls?: boolean;
   /** Telegram user IDs promoted to super_admin on first interaction. */
   superAdminIds?: Iterable<number>;
@@ -80,13 +86,14 @@ export interface OpenGenerateApp {
   readonly channels: ChannelService;
   readonly sources: SourceService;
   readonly contentItems: ContentItemRepository;
+  readonly ai: AiService;
   /** Process one Telegram Update (idempotent by update_id). */
   handleUpdate(update: Update): Promise<{ deduplicated: boolean }>;
   /** Process one bounded batch of due background jobs. */
   tickJobs(opts?: TickOptions): Promise<TickResult>;
   /** Enqueue due content source polls respecting global automation & per-channel concurrency. */
   scheduleDueSources(limit?: number): Promise<number>;
-  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs, tokens & stale items). */
+  /** Enqueue routine house-keeping (pruning old updates, expired KV rows, finished jobs, expired subs, tokens, stale items & AI logs). */
   scheduleMaintenance(): Promise<void>;
 }
 
@@ -120,6 +127,10 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
 
   const sourceRepo = new SourceRepository(deps.db, clock);
   const contentItems = new ContentItemRepository(deps.db, clock);
+
+  const aiProviderRepo = new AiProviderRepository(deps.db, clock);
+  const aiModelRepo = new AiModelRepository(deps.db, clock);
+  const aiUsageRepo = new AiUsageRepository(deps.db, clock);
 
   const jobs = new JobQueue(deps.db, clock, deps.kicker);
   const runner = new JobRunner(jobs, clock, logger);
@@ -184,6 +195,22 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     deps.secretBox,
     deps.allowPrivateSourceUrls ?? false,
   );
+  const ai = new AiService(
+    aiProviderRepo,
+    aiModelRepo,
+    aiUsageRepo,
+    channelRepo,
+    users,
+    audit,
+    kv,
+    deps.fetch,
+    clock,
+    logger,
+    plans,
+    userMgmt,
+    deps.secretBox,
+    deps.allowPrivateSourceUrls ?? false,
+  );
 
   // Built-in system jobs
   runner.register('system.ping', async (payload, { job }) => {
@@ -217,6 +244,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     const expiredSubs = await plans.expireElapsedSubscriptions();
     const prunedTokens = await channels.pruneExpiredTokens();
     const prunedItems = await sources.pruneStaleItems();
+    const prunedAiLogs = await ai.pruneOldUsageLogs();
     logger.info('system.maintenance.completed', {
       prunedUpdates,
       prunedJobs,
@@ -224,6 +252,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
       expiredSubs,
       prunedTokens,
       prunedItems,
+      prunedAiLogs,
     });
   });
 
@@ -248,6 +277,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     billing,
     channels,
     sources,
+    ai,
   });
 
   return {
@@ -271,6 +301,7 @@ export function createApp(deps: AppDependencies): OpenGenerateApp {
     channels,
     sources,
     contentItems,
+    ai,
 
     async handleUpdate(update: Update): Promise<{ deduplicated: boolean }> {
       if (typeof update.update_id === 'number') {

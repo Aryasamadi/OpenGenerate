@@ -542,6 +542,117 @@ export const fa: MessageCatalog = {
   src_items_empty:
     'هنوز مطلبی برای این کانال کشف نشده است. از دکمه «بررسی فوری» روی یکی از منابع استفاده کنید.',
 
+  // فاز ۵ — زیرساخت چندارائه‌دهنده‌ای هوش مصنوعی و مرورگر جستجوپذیر مدل‌ها
+  btn_admin_ai: '🤖 زیرساخت AI',
+  btn_ch_ai: '🤖 ارائه‌دهندگان AI',
+  ai_pub_title: '🤖 <b>ارائه‌دهندگان عمومی هوش مصنوعی</b>',
+  ai_ch_title: '🤖 <b>ارائه‌دهندگان AI کانال</b> — {title}',
+  ai_list_summary: 'تعداد ارائه‌دهنده: <code>{total}</code> (صفحه {page} از {totalPages})',
+  ai_pub_empty:
+    'هنوز ارائه‌دهنده عمومی ثبت نشده است. می‌توانید هر سرویس سازگار با OpenAI، Anthropic یا Gemini (با Base URL دلخواه) اضافه کنید.',
+  ai_ch_empty:
+    'هنوز ارائه‌دهنده اختصاصی (BYOK) برای این کانال ثبت نشده است. کانال به‌طور پیش‌فرض از مدل‌های عمومی پلتفرم استفاده می‌کند.',
+  ai_ch_byok_locked:
+    '\n\n🔒 <i>ثبت ارائه‌دهنده AI اختصاصی (BYOK) نیازمند پلنی است که قابلیت Private AI داشته باشد.</i>',
+  ai_ch_prefer_private: '• اولویت مسیریابی: <b>{mode}</b>',
+  ai_mode_private_first: 'اختصاصی (BYOK) ← پشتیبان عمومی',
+  ai_mode_public_only: 'اولویت با ارائه‌دهندگان عمومی',
+  btn_ai_toggle_prefer: '🔀 مسیریابی: {mode}',
+  btn_ai_add: '➕ افزودن ارائه‌دهنده',
+  btn_ai_health: '📊 سلامت و مصرف AI',
+  ai_preset_prompt:
+    '➕ <b>افزودن ارائه‌دهنده هوش مصنوعی</b>\n\nیکی از پیش‌تنظیم‌ها یا حالت <b>Base URL سفارشی</b> را انتخاب کنید. وارد کردن مدل در این مرحله اختیاری است؛ پس از ثبت توکن می‌توانید لیست کامل مدل‌ها را با صفحه‌بندی و جستجو انتخاب کنید:',
+  ai_baseurl_prompt:
+    '🌐 <b>نشانی Base URL سفارشی ({adapter})</b>\n\nنشانی <code>https://your-gateway.example.com/v1</code> یا <code>نام | https://...</code> را بفرستید:',
+  ai_apikey_prompt:
+    '🔐 <b>کلید API — {name}</b>\n' +
+    'نشانی پایه: <code>{baseUrl}</code>\n\n' +
+    'توکن API خود را بفرستید (پیام شما بلافاصله پاک شده و با AES-256-GCM رمزنگاری می‌شود).\n' +
+    '• برای تغییر Base URL هم‌زمان: <code>sk-xxx | https://proxy.example.com/v1</code>\n' +
+    '• برای سرویس محلی بدون کلید: <code>none</code>\n' +
+    '• <i>انتخاب مدل بلافاصله در مرحله بعد باز می‌شود!</i>',
+  ai_provider_created_ok: '✅ ارائه‌دهنده <b>{name}</b> ذخیره شد!',
+  ai_provider_created_browse_ok:
+    '✅ ارائه‌دهنده <b>{name}</b> ذخیره شد! تعداد <code>{count}</code> مدل شناسایی شد — برای فعال‌سازی روی هر مدل بزنید یا جستجو کنید:',
+  ai_provider_created_manual_hint:
+    '✅ ارائه‌دهنده <b>{name}</b> ذخیره شد! دریافت خودکار لیست مدل‌ها خطا داد ({error}) — از دکمه <b>افزودن دستی مدل</b> استفاده کنید.',
+  ai_detail_body:
+    '🤖 <b>{name}</b> (<code>{adapter}</code>)\n' +
+    '• دامنه: <b>{scope}</b> · اولویت: <code>{priority}</code>\n' +
+    '• نشانی پایه: <code>{baseUrl}</code>\n' +
+    '• وضعیت: {status} · کلید API: {apiKey}\n' +
+    '• مدل‌های فعال: <code>{modelCount}</code> · آخرین تأخیر: <code>{latency}</code>',
+  ai_status_healthy: '🟢 فعال (سالم)',
+  ai_status_degraded: '🟡 فعال (ناپایدار)',
+  ai_status_circuit_open: '🔴 قطع موقت (Circuit Open)',
+  ai_status_paused: '⏸️ متوقف',
+  ai_error_box: '\n\n⚠️ <b>آخرین خطا ({count} بار):</b> {error}',
+  btn_ai_browse_models: '🔍 مرور و جستجوی مدل‌ها',
+  btn_ai_enabled_models: '✅ مدل‌های فعال ({count})',
+  btn_ai_manual_model: '✏️ افزودن دستی مدل',
+  btn_ai_pause: '⏸️ توقف موقت',
+  btn_ai_activate: '▶️ فعال‌سازی',
+  btn_ai_priority: '⬆️ اولویت: {priority}',
+  btn_ai_edit_baseurl: '🌐 ویرایش Base URL',
+  btn_ai_edit_key: '🔐 تغییر کلید API',
+  btn_ai_reset_circuit: '♻️ ریست Circuit',
+  btn_ai_delete: '🗑️ حذف',
+  btn_ai_delete_confirm: '⚠️ تأیید حذف',
+  ai_delete_confirm_prompt: '🗑️ ارائه‌دهنده <b>{name}</b> و تمامی مدل‌های متصل به آن حذف شود؟',
+  ai_deleted_ok: 'ارائه‌دهنده هوش مصنوعی حذف شد.',
+  ai_circuit_reset_ok: 'وضعیت Circuit Breaker ریست شد.',
+  ai_edit_baseurl_prompt:
+    '🌐 <b>ویرایش Base URL</b> — {name}\nنشانی فعلی: <code>{baseUrl}</code>\n\nنشانی پایه جدید <code>https://...</code> را بفرستید:',
+  ai_baseurl_saved: '✅ نشانی Base URL به‌روزرسانی شد.',
+  ai_edit_key_prompt:
+    '🔐 <b>تغییر کلید API</b> — {name}\n\nکلید API جدید را ارسال کنید (یا <code>none</code> برای حذف). پیام شما بلافاصله پاک می‌شود:',
+  ai_key_saved: '🔐 کلید API جدید با رمزنگاری ذخیره شد.',
+  ai_manual_model_prompt:
+    '✏️ <b>افزودن دستی مدل</b> — {name}\n\nشناسه مدل را ارسال کنید (مثلاً <code>gpt-4o-mini</code>، <code>claude-sonnet-4-5</code> یا <code>gemini-2.5-flash</code>):',
+  ai_model_added_ok: '✅ مدل <code>{modelId}</code> فعال شد!',
+  ai_model_removed_ok: '➖ مدل <code>{modelId}</code> حذف شد.',
+
+  // مرورگر صفحه‌بندی‌شده و قابل جستجوی مدل‌ها
+  ai_explorer_title: '🔍 <b>مرورگر مدل‌ها</b> — {name}',
+  ai_explorer_summary:
+    'کل کاتالوگ: <code>{totalCatalog}</code> · منطبق: <code>{matching}</code> · فعال: <code>{enabled}</code> · صفحه <code>{page}/{totalPages}</code>',
+  ai_explorer_search_badge: '\n🔎 جستجو: <code>{query}</code>',
+  ai_explorer_family_badge: ' · فیلتر: <code>{family}</code>',
+  ai_explorer_empty:
+    'مدلی مطابق جستجو یا فیلتر شما یافت نشد. فیلتر را پاک کنید یا با <b>افزودن دستی مدل</b> شناسه را وارد نمایید.',
+  btn_ai_search: '🔎 جستجوی مدل',
+  btn_ai_clear_filter: '✖ پاک‌کردن فیلتر',
+  btn_ai_refresh_catalog: '🔄 بروزرسانی لیست',
+  ai_search_prompt:
+    '🔎 <b>جستجوی مدل‌ها</b> — {name}\n\nبخشی از نام یا خانواده مدل را بفرستید (مثلاً <code>flash</code>، <code>claude sonnet</code>، <code>llama 70b</code>، <code>free</code>) یا برای نمایش همه <code>clear</code> بفرستید:',
+
+  // مدل‌های فعال و تست زنده
+  ai_models_title: '✅ <b>مدل‌های فعال</b> — {name}',
+  ai_models_summary: 'مجموع: <code>{total}</code> (صفحه {page} از {totalPages})',
+  ai_models_empty:
+    'هنوز مدلی فعال نشده است. روی <b>مرور و جستجوی مدل‌ها</b> بزنید تا از لیست زنده انتخاب کنید!',
+  ai_model_detail_body:
+    '🧠 <b>{displayName}</b>\n' +
+    '• شناسه مدل: <code>{modelId}</code>\n' +
+    '• ارائه‌دهنده: <b>{provider}</b> (<code>{adapter}</code>)\n' +
+    '• نقش: <b>{role}</b> · اولویت: <code>{priority}</code>\n' +
+    '• پنجره زمینه: <code>{ctx}</code> · سقف خروجی: <code>{maxOut}</code>',
+  btn_ai_test_model: '🧪 تست زنده (Ping)',
+  btn_ai_model_role: '🎭 نقش: {role}',
+  btn_ai_model_priority: '⬆️ اولویت: {priority}',
+  btn_ai_model_delete: '🗑️ حذف مدل',
+  ai_test_ok:
+    '✅ <b>تست موفق!</b> ({latencyMs} ms)\n• توکن‌ها: <code>{pt}</code> ورودی / <code>{ct}</code> خروجی\n• پاسخ: <i>{reply}</i>',
+  ai_test_fail: '❌ <b>تست ناموفق</b> ({latencyMs} ms)\n• خطا: {error}',
+
+  // گزارش سلامت و مصرف
+  ai_health_title: '📊 <b>گزارش سلامت و مصرف هوش مصنوعی</b>',
+  ai_health_usage:
+    '• <b>۲۴ ساعت اخیر:</b> <code>{req24}</code> درخواست (<code>{ok24}</code> موفق / <code>{err24}</code> خطا) · <code>{tok24}</code> توکن · حدود <code>{cost24}</code> · میانگین <code>{lat24}ms</code>\n' +
+    '• <b>۷ روز اخیر:</b> <code>{req7}</code> درخواست · <code>{tok7}</code> توکن · حدود <code>{cost7}</code>',
+  ai_health_providers_hdr: '\n\n<b>ارائه‌دهندگان عمومی:</b>',
+  ai_health_no_providers: '\n\n<i>هنوز ارائه‌دهنده عمومی ثبت نشده است.</i>',
+
   banned_notice: '⛔ حساب کاربری شما مسدود شده است.\n{reason}',
   banned_no_reason: 'در صورت اشتباه با پشتیبانی تماس بگیرید.',
   dialog_cancelled: 'عملیات لغو شد.',

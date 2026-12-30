@@ -132,6 +132,45 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
               json: async () => ({}),
             };
           }
+          if (url === 'https://serverless-gem.example.com/v1beta/models?pageSize=200') {
+            return {
+              status: 200,
+              ok: true,
+              url,
+              headers: { get: () => 'application/json' },
+              text: async () =>
+                JSON.stringify({
+                  models: [
+                    {
+                      name: 'models/gemini-2.5-flash',
+                      displayName: 'Gemini 2.5 Flash',
+                      inputTokenLimit: 1000000,
+                      supportedGenerationMethods: ['generateContent'],
+                    },
+                  ],
+                }),
+              json: async () => ({}),
+            };
+          }
+          if (
+            url ===
+            'https://serverless-gem.example.com/v1beta/models/gemini-2.5-flash:generateContent'
+          ) {
+            return {
+              status: 200,
+              ok: true,
+              url,
+              headers: { get: () => 'application/json' },
+              text: async () =>
+                JSON.stringify({
+                  candidates: [
+                    { content: { parts: [{ text: 'Isolate AI OK' }] }, finishReason: 'STOP' },
+                  ],
+                  usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 4 },
+                }),
+              json: async () => ({}),
+            };
+          }
           throw new Error(`unexpected fetch url: ${url}`);
         },
         kv: {
@@ -198,6 +237,16 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
               uid: number,
               cid: number,
             ) => Promise<{ total: number; items: Array<{ title: string }> }>;
+          };
+          ai: {
+            createProvider: (uid: number, input: unknown) => Promise<{ id: number }>;
+            browseProviderModels: (
+              uid: number,
+              pid: number,
+              opts?: unknown,
+            ) => Promise<{ page: { items: Array<{ id: string; catalogIndex: number }> } }>;
+            toggleCatalogModel: (uid: number, pid: number, idx: number) => Promise<unknown>;
+            complete: (opts: unknown) => Promise<{ text: string }>;
           };
         };
       };
@@ -384,7 +433,24 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       expect(discovered.total).toBe(1);
       expect(discovered.items[0]?.title).toBe('Isolate RSS Item');
 
-      // Verify schema.js contains all Phase 1–4 tables and zero foreign keys
+      // 9. Phase 5: Custom-Base-URL Gemini provider (optional model) + remote model search + completion inside stripped V8 isolate
+      const svProv = await app.ai.createProvider(99, {
+        scope: 'public',
+        name: 'Serverless Gemini Mirror',
+        adapter: 'gemini',
+        baseUrl: 'https://serverless-gem.example.com/v1beta',
+        apiKey: 'sv-gem-key',
+      });
+      const svCatalog = await app.ai.browseProviderModels(99, svProv.id, { query: 'flash' });
+      expect(svCatalog.page.items[0]?.id).toBe('gemini-2.5-flash');
+      await app.ai.toggleCatalogModel(99, svProv.id, svCatalog.page.items[0]!.catalogIndex);
+      const svReply = await app.ai.complete({
+        operation: 'process',
+        messages: [{ role: 'user', content: 'Hello isolate!' }],
+      });
+      expect(svReply.text).toBe('Isolate AI OK');
+
+      // Verify schema.js contains all Phase 1–5 tables and zero foreign keys
       const tgSchema = readFileSync(join(outDir, 'tgcloud/schema.js'), 'utf8');
       expect(tgSchema).toContain("export const supportTickets = table('support_tickets'");
       expect(tgSchema).toContain("export const mandatoryChannels = table('mandatory_channels'");
@@ -397,6 +463,9 @@ describe('Telegram Serverless build & stripped-isolate portability guard', () =>
       expect(tgSchema).toContain("export const channelTokens = table('channel_tokens'");
       expect(tgSchema).toContain("export const sources = table('sources'");
       expect(tgSchema).toContain("export const contentItems = table('content_items'");
+      expect(tgSchema).toContain("export const aiProviders = table('ai_providers'");
+      expect(tgSchema).toContain("export const aiModels = table('ai_models'");
+      expect(tgSchema).toContain("export const aiUsageLogs = table('ai_usage_logs'");
       expect(tgSchema).not.toContain('.references(');
 
       rawDb.close();

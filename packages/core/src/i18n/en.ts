@@ -559,6 +559,117 @@ export const en = {
   src_items_summary: 'Total: <code>{total}</code> (Page {page}/{totalPages})',
   src_items_empty: 'No items discovered yet. Run a poll on one of your sources to fetch content.',
 
+  // Phase 5 — Multi-Provider AI Infrastructure & Searchable Model Explorer
+  btn_admin_ai: '🤖 AI Infrastructure',
+  btn_ch_ai: '🤖 AI Providers',
+  ai_pub_title: '🤖 <b>Public AI Providers</b>',
+  ai_ch_title: '🤖 <b>Channel AI Providers</b> — {title}',
+  ai_list_summary: 'Providers: <code>{total}</code> (Page {page}/{totalPages})',
+  ai_pub_empty:
+    'No public AI providers configured yet. Add any OpenAI-compatible, Anthropic, or Gemini endpoint (including custom Base URLs).',
+  ai_ch_empty:
+    'No private AI providers configured for this channel. Your channel uses platform public providers by default.',
+  ai_ch_byok_locked:
+    '\n\n🔒 <i>Private BYOK AI providers require a subscription plan with Private AI enabled.</i>',
+  ai_ch_prefer_private: '• Routing Preference: <b>{mode}</b>',
+  ai_mode_private_first: 'Private BYOK → Public Fallback',
+  ai_mode_public_only: 'Public Providers First',
+  btn_ai_toggle_prefer: '🔀 Routing: {mode}',
+  btn_ai_add: '➕ Add Provider',
+  btn_ai_health: '📊 Health & Usage',
+  ai_preset_prompt:
+    '➕ <b>Add AI Provider</b>\n\nChoose a preset or a Custom Base URL adapter. Entering a model is optional — you can browse, search & pick models live after entering your API key:',
+  ai_baseurl_prompt:
+    '🌐 <b>Custom Base URL ({adapter})</b>\n\nSend <code>https://your-gateway.example.com/v1</code> or <code>Name | https://...</code>:',
+  ai_apikey_prompt:
+    '🔐 <b>API Key — {name}</b>\n' +
+    'Endpoint: <code>{baseUrl}</code>\n\n' +
+    'Send your API key (your message will be deleted immediately & encrypted with AES-256-GCM).\n' +
+    '• Optional custom Base URL override: <code>sk-xxx | https://proxy.example.com/v1</code>\n' +
+    '• Keyless local gateway: send <code>none</code>\n' +
+    '• <i>Model selection comes next automatically!</i>',
+  ai_provider_created_ok: '✅ Provider <b>{name}</b> saved!',
+  ai_provider_created_browse_ok:
+    '✅ Provider <b>{name}</b> saved! Found <code>{count}</code> models — tap any model to enable or search below:',
+  ai_provider_created_manual_hint:
+    '✅ Provider <b>{name}</b> saved! Live /models discovery returned an error ({error}) — use <b>Add Model Manually</b> below.',
+  ai_detail_body:
+    '🤖 <b>{name}</b> (<code>{adapter}</code>)\n' +
+    '• Scope: <b>{scope}</b> · Priority: <code>{priority}</code>\n' +
+    '• Base URL: <code>{baseUrl}</code>\n' +
+    '• Status: {status} · API Key: {apiKey}\n' +
+    '• Enabled Models: <code>{modelCount}</code> · Last Latency: <code>{latency}</code>',
+  ai_status_healthy: '🟢 Active (Healthy)',
+  ai_status_degraded: '🟡 Active (Degraded)',
+  ai_status_circuit_open: '🔴 Circuit Open (Temp Excluded)',
+  ai_status_paused: '⏸️ Paused',
+  ai_error_box: '\n\n⚠️ <b>Last Error ({count}x):</b> {error}',
+  btn_ai_browse_models: '🔍 Browse & Search Models',
+  btn_ai_enabled_models: '✅ Enabled Models ({count})',
+  btn_ai_manual_model: '✏️ Add Model ID',
+  btn_ai_pause: '⏸️ Pause',
+  btn_ai_activate: '▶️ Activate',
+  btn_ai_priority: '⬆️ Priority: {priority}',
+  btn_ai_edit_baseurl: '🌐 Base URL',
+  btn_ai_edit_key: '🔐 Rotate Key',
+  btn_ai_reset_circuit: '♻️ Reset Circuit',
+  btn_ai_delete: '🗑️ Delete',
+  btn_ai_delete_confirm: '⚠️ Confirm Delete',
+  ai_delete_confirm_prompt: '🗑️ Delete AI provider <b>{name}</b> and all its configured models?',
+  ai_deleted_ok: 'AI provider deleted.',
+  ai_circuit_reset_ok: 'Circuit breaker reset.',
+  ai_edit_baseurl_prompt:
+    '🌐 <b>Update Base URL</b> — {name}\nCurrent: <code>{baseUrl}</code>\n\nSend the new <code>https://...</code> Base URL:',
+  ai_baseurl_saved: '✅ Base URL updated.',
+  ai_edit_key_prompt:
+    '🔐 <b>Rotate API Key</b> — {name}\n\nSend the new API key (or <code>none</code> to clear). Your message will be deleted immediately:',
+  ai_key_saved: '🔐 API key encrypted and updated.',
+  ai_manual_model_prompt:
+    '✏️ <b>Add Model Manually</b> — {name}\n\nSend a model ID (e.g. <code>gpt-4o-mini</code>, <code>claude-sonnet-4-5</code>, <code>gemini-2.5-flash</code>):',
+  ai_model_added_ok: '✅ Model <code>{modelId}</code> enabled!',
+  ai_model_removed_ok: '➖ Model <code>{modelId}</code> removed.',
+
+  // Model Explorer (Paginated + Searchable + Family Chips)
+  ai_explorer_title: '🔍 <b>Model Explorer</b> — {name}',
+  ai_explorer_summary:
+    'Catalog: <code>{totalCatalog}</code> · Matching: <code>{matching}</code> · Enabled: <code>{enabled}</code> · Page <code>{page}/{totalPages}</code>',
+  ai_explorer_search_badge: '\n🔎 Search: <code>{query}</code>',
+  ai_explorer_family_badge: ' · Filter: <code>{family}</code>',
+  ai_explorer_empty:
+    'No models matched your filter/search. Clear filters or tap <b>Add Model ID</b>.',
+  btn_ai_search: '🔎 Search',
+  btn_ai_clear_filter: '✖ Clear Filter',
+  btn_ai_refresh_catalog: '🔄 Refresh List',
+  ai_search_prompt:
+    '🔎 <b>Search Models</b> — {name}\n\nSend keywords to search by model ID, family, or name (e.g. <code>flash</code>, <code>claude sonnet</code>, <code>llama 70b</code>, <code>free</code>), or <code>clear</code>:',
+
+  // Enabled Models & Live Ping Test
+  ai_models_title: '✅ <b>Enabled Models</b> — {name}',
+  ai_models_summary: 'Total: <code>{total}</code> (Page {page}/{totalPages})',
+  ai_models_empty:
+    'No models enabled yet. Tap <b>Browse &amp; Search Models</b> to pick from live models!',
+  ai_model_detail_body:
+    '🧠 <b>{displayName}</b>\n' +
+    '• Model ID: <code>{modelId}</code>\n' +
+    '• Provider: <b>{provider}</b> (<code>{adapter}</code>)\n' +
+    '• Role: <b>{role}</b> · Priority: <code>{priority}</code>\n' +
+    '• Context: <code>{ctx}</code> · Max Output: <code>{maxOut}</code>',
+  btn_ai_test_model: '🧪 Live Ping Test',
+  btn_ai_model_role: '🎭 Role: {role}',
+  btn_ai_model_priority: '⬆️ Priority: {priority}',
+  btn_ai_model_delete: '🗑️ Remove Model',
+  ai_test_ok:
+    '✅ <b>Ping OK!</b> ({latencyMs} ms)\n• Tokens: <code>{pt}</code> in / <code>{ct}</code> out\n• Reply: <i>{reply}</i>',
+  ai_test_fail: '❌ <b>Ping Failed</b> ({latencyMs} ms)\n• Error: {error}',
+
+  // Health & Usage Dashboard
+  ai_health_title: '📊 <b>AI Health &amp; Usage Report</b>',
+  ai_health_usage:
+    '• <b>Last 24h:</b> <code>{req24}</code> reqs (<code>{ok24}</code> ok / <code>{err24}</code> err) · <code>{tok24}</code> tokens · ~<code>{cost24}</code> · avg <code>{lat24}ms</code>\n' +
+    '• <b>Last 7d:</b> <code>{req7}</code> reqs · <code>{tok7}</code> tokens · ~<code>{cost7}</code>',
+  ai_health_providers_hdr: '\n\n<b>Public Providers:</b>',
+  ai_health_no_providers: '\n\n<i>No public providers registered yet.</i>',
+
   // Guards & errors
   banned_notice: '⛔ Your account has been suspended.\n{reason}',
   banned_no_reason: 'Contact support if you believe this is a mistake.',

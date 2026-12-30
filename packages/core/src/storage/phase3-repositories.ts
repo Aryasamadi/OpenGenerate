@@ -19,6 +19,8 @@ export interface ChannelContentConfig {
   mediaMode: MediaMode;
   blockedKeywords: string[];
   qaEnabled: boolean;
+  preferredModelId: string | null;
+  preferPrivateAi: boolean;
 }
 
 export const DEFAULT_CONTENT_CONFIG: ChannelContentConfig = {
@@ -34,6 +36,8 @@ export const DEFAULT_CONTENT_CONFIG: ChannelContentConfig = {
   mediaMode: 'auto',
   blockedKeywords: [],
   qaEnabled: false,
+  preferredModelId: null,
+  preferPrivateAi: true,
 };
 
 export function normalizeContentConfig(raw: unknown): ChannelContentConfig {
@@ -83,6 +87,14 @@ export function normalizeContentConfig(raw: unknown): ChannelContentConfig {
       : [],
     qaEnabled:
       typeof obj.qaEnabled === 'boolean' ? obj.qaEnabled : DEFAULT_CONTENT_CONFIG.qaEnabled,
+    preferredModelId:
+      typeof obj.preferredModelId === 'string' && obj.preferredModelId.trim()
+        ? obj.preferredModelId.trim().slice(0, 140)
+        : null,
+    preferPrivateAi:
+      typeof obj.preferPrivateAi === 'boolean'
+        ? obj.preferPrivateAi
+        : DEFAULT_CONTENT_CONFIG.preferPrivateAi,
   };
 }
 
