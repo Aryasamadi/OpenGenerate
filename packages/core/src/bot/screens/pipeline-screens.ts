@@ -407,7 +407,11 @@ export function renderChannelDiagnosticQuickReport(
       const reason = failedStage.code
         ? diagFailureReason(failedStage.code, tr)
         : escapeHtml(failedStage.detail ?? tr('unknown_error'));
-      lines.push(`<blockquote><b>${stageName}:</b>\n${reason}</blockquote>`);
+      const detailLine =
+        failedStage.code && failedStage.detail
+          ? `\n<code>${escapeHtml(failedStage.detail.slice(0, 240))}</code>`
+          : '';
+      lines.push(`<blockquote><b>${stageName}:</b>\n${reason}${detailLine}</blockquote>`);
     }
   }
 
@@ -425,6 +429,9 @@ export function renderChannelDiagnosticQuickReport(
     lines.push(`${icon} <b>${diagStageLabel(st.key, tr)}</b>${lat}`);
     if (st.code && st.status !== 'ok') {
       lines.push(`   ↳ ${diagFailureReason(st.code, tr)}`);
+      if (st.detail) {
+        lines.push(`   ↳ <code>${escapeHtml(st.detail.slice(0, 180))}</code>`);
+      }
     } else if (st.key === 'content_extraction' && res.usedSyntheticSample) {
       lines.push(`   ↳ <i>${tr('diag_sample_synthetic_note')}</i>`);
     }
@@ -497,6 +504,9 @@ export function renderChannelDiagnostic(
     lines.push(`${icon} <b>${diagStageLabel(st.key, tr)}</b>${extraModel}${lat}`);
     if (st.code) {
       lines.push(`   ↳ ${diagFailureReason(st.code, tr)}`);
+      if (st.detail) {
+        lines.push(`   ↳ <code>${escapeHtml(st.detail.slice(0, 180))}</code>`);
+      }
     } else if (st.key === 'content_extraction' && res.usedSyntheticSample && st.status === 'ok') {
       lines.push(`   ↳ <i>${tr('diag_sample_synthetic_note')}</i>`);
     }

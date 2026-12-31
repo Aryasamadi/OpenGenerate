@@ -59,7 +59,11 @@ export {
   SourceBotHandlers,
   type SourceHandlerDeps,
 } from './bot/source-handlers.js';
-export { localizeDomainError, localizeErrorText } from './i18n/error-localizer.js';
+export {
+  formatUnexpectedErrorForUser,
+  localizeDomainError,
+  localizeErrorText,
+} from './i18n/error-localizer.js';
 export {
   ALL_MESSAGE_KEYS,
   createTranslator,

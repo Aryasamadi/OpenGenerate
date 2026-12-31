@@ -284,7 +284,7 @@ export class PipelineService {
           systemPrompt: prompt.systemPrompt,
           messages: prompt.messages,
           temperature: 0.4,
-          maxTokens: 2800,
+          maxTokens: 4096,
           enforceQuota: true,
         },
         validateProcessedOutput,
@@ -462,6 +462,7 @@ export class PipelineService {
     scheduled: number;
     rejected: number;
     errors: number;
+    lastError: string | null;
   }> {
     await this.assertChannelAccess(actorId, channelId);
     const pending = await this.items.listPendingByChannel(
@@ -472,12 +473,16 @@ export class PipelineService {
     let scheduled = 0;
     let rejected = 0;
     let errors = 0;
+    let lastError: string | null = null;
     for (const item of pending) {
       const res = await this.processItem(item.id, { manual: true, actorId });
       if (res.status === 'pending_review') pendingReview++;
       else if (res.status === 'scheduled') scheduled++;
       else if (res.status === 'rejected') rejected++;
-      else if (res.status === 'error') errors++;
+      else if (res.status === 'error') {
+        errors++;
+        if (res.error) lastError = res.error;
+      }
     }
     return {
       processed: pendingReview + scheduled + rejected,
@@ -485,6 +490,7 @@ export class PipelineService {
       scheduled,
       rejected,
       errors,
+      lastError,
     };
   }
 
@@ -1596,7 +1602,7 @@ export class PipelineService {
               systemPrompt: prompt.systemPrompt,
               messages: prompt.messages,
               temperature: 0.4,
-              maxTokens: 2400,
+              maxTokens: 4096,
               enforceQuota: false,
             },
             validateProcessedOutput,
@@ -1677,20 +1683,29 @@ export class PipelineService {
         } catch (err) {
           const elapsed = Math.max(1, Date.now() - aiStarted);
           const failureCode = mapAiErrorToDiagnosticCode(err);
-          const rawErr =
-            err instanceof DomainError && typeof err.details?.rawError === 'string'
-              ? err.details.rawError
-              : err instanceof Error
-                ? err.message
-                : String(err);
+          const dErr = err instanceof DomainError ? err : null;
+          const summary =
+            dErr && typeof dErr.details?.attemptsSummary === 'string'
+              ? dErr.details.attemptsSummary
+              : dErr && typeof dErr.details?.rawError === 'string'
+                ? dErr.details.rawError
+                : err instanceof Error
+                  ? err.message
+                  : String(err);
+          const provTag =
+            dErr && typeof dErr.details?.providerName === 'string'
+              ? `${dErr.details.providerName}${typeof dErr.details?.modelId === 'string' ? `/${dErr.details.modelId}` : ''}`
+              : null;
+          const displayDetail =
+            provTag && !summary.includes(provTag) ? `${provTag}: ${summary}` : summary;
           stages.push({
             key: 'ai_generation',
             status: 'fail',
             code: failureCode,
-            detail: rawErr.slice(0, 180),
+            detail: displayDetail.slice(0, 260),
             latencyMs: elapsed,
           });
-          technicalDetails.push(`AI error [${failureCode}]: ${rawErr}`);
+          technicalDetails.push(`AI error [${failureCode}]: ${displayDetail}`);
           stages.push({ key: 'formatting', status: 'skipped' });
         }
       }

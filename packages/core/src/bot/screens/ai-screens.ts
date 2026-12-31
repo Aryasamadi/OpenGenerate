@@ -63,7 +63,7 @@ function formatUsdFromMicros(micros: number): string {
   return `$${(micros / 1_000_000).toFixed(4)}`;
 }
 
-/** Format a clear, non-generic diagnostic banner from an AiProviderConnectionTestResult. */
+/** Format a clear, non-generic diagnostic banner from an AiProviderConnectionTestResult, always showing exact HTTP/provider detail. */
 export function formatConnectionTestBanner(
   res: AiProviderConnectionTestResult,
   tr: Translator,
@@ -81,24 +81,62 @@ export function formatConnectionTestBanner(
     });
   }
 
+  let base: string;
   switch (res.failureCode) {
     case 'invalid_api_key':
-      return tr('ai_conn_fail_key');
+      base = tr('ai_conn_fail_key');
+      break;
     case 'connection_failed':
-      return tr('ai_conn_fail_network');
+      base = tr('ai_conn_fail_network');
+      break;
     case 'invalid_endpoint':
-      return tr('ai_conn_fail_endpoint');
+      base = tr('ai_conn_fail_endpoint');
+      break;
     case 'unsupported_model':
-      return tr('ai_conn_fail_model', { model: res.defaultModel?.modelId ?? '—' });
+      base = tr('ai_conn_fail_model', { model: res.defaultModel?.modelId ?? '—' });
+      break;
     case 'rate_limited':
-      return tr('ai_conn_fail_rate');
+      base = tr('ai_conn_fail_rate');
+      break;
     case 'invalid_response':
-      return tr('ai_conn_fail_response');
+      base = tr('ai_conn_fail_response');
+      break;
     default:
       return tr('ai_conn_fail_generic', {
-        error: (res.error ?? tr('unknown_error')).slice(0, 160),
+        error: (res.error ?? tr('unknown_error')).slice(0, 220),
       });
   }
+
+  const rawDetail = (res.error ?? '').trim();
+  if (!rawDetail) return base;
+  const statusBadge =
+    res.httpStatus && !rawDetail.includes(String(res.httpStatus)) ? `HTTP ${res.httpStatus}: ` : '';
+  return `${base}\n<code>${escapeHtml(`${statusBadge}${rawDetail}`.slice(0, 240))}</code>`;
+}
+
+/** Build a concise, exact popup/alert message (<=195 chars) showing the real HTTP status & AI error instead of a vague notice. */
+export function formatAiTestFailureToast(
+  res: Pick<
+    AiProviderConnectionTestResult,
+    'failureCode' | 'httpStatus' | 'error' | 'defaultModel'
+  >,
+  tr: Translator,
+): string {
+  const status = res.httpStatus ? ` (${res.httpStatus})` : '';
+  const detail = (res.error ?? '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const shortDetail = detail.slice(0, 140);
+
+  if (shortDetail) {
+    const codePrefix =
+      res.httpStatus && !shortDetail.includes(String(res.httpStatus))
+        ? `❌ HTTP ${res.httpStatus}: `
+        : '❌ ';
+    return `${codePrefix}${shortDetail}`.slice(0, 195);
+  }
+  return `${tr('toast_ai_conn_fail')}${status}`.slice(0, 195);
 }
 
 export function renderPublicProvidersList(

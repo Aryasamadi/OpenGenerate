@@ -17,6 +17,7 @@ import type { BotApi } from '../telegram/api.js';
 import type { DialogState, DialogStore } from './dialog.js';
 import { inlineButton, type ScreenView } from './panel.js';
 import {
+  formatAiTestFailureToast,
   formatConnectionTestBanner,
   renderAiHealthReport,
   renderChannelProvidersList,
@@ -241,7 +242,7 @@ export class AiBotHandlers {
           ),
           toast: testRes.ok
             ? tr('toast_ai_conn_ok', { ms: testRes.latencyMs })
-            : tr('toast_ai_conn_fail'),
+            : formatAiTestFailureToast(testRes, tr),
           alert: !testRes.ok,
         };
       }
@@ -518,7 +519,14 @@ export class AiBotHandlers {
           view: renderModelDetail(result.model, result.provider, tr, result),
           toast: result.ok
             ? tr('toast_ai_conn_ok', { ms: result.latencyMs })
-            : tr('toast_ai_conn_fail'),
+            : formatAiTestFailureToast(
+                {
+                  httpStatus: result.httpStatus,
+                  error: result.error,
+                  defaultModel: result.model,
+                },
+                tr,
+              ),
           alert: !result.ok,
         };
       }

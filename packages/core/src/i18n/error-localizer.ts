@@ -1,9 +1,88 @@
+import { AiProviderError } from '../ai/types.js';
 import type { DomainError } from '../services/errors.js';
+import { TelegramApiError } from '../telegram/api.js';
 import type { Locale, Translator } from './index.js';
+
+function httpStatusHintFa(status: number | null | undefined): string {
+  switch (status) {
+    case 400:
+      return 'درخواست نامعتبر (400)';
+    case 401:
+      return 'کلید API نامعتبر یا منقضی (401)';
+    case 402:
+      return 'اتمام اعتبار حساب AI (402)';
+    case 403:
+      return 'دسترسی رد شد / تحریم یا محدودیت کلید (403)';
+    case 404:
+      return 'آدرس پایه یا شناسه مدل یافت نشد (404)';
+    case 422:
+      return 'پارامترهای درخواست پشتیبانی نمی‌شود (422)';
+    case 429:
+      return 'محدودیت نرخ یا اتمام سهمیه (429)';
+    case 500:
+    case 502:
+    case 503:
+    case 504:
+    case 520:
+    case 522:
+    case 524:
+      return `خطای سرور ارائه‌دهنده (${status})`;
+    default:
+      return status ? `خطای HTTP ${status}` : '';
+  }
+}
+
+function formatStructuredAiError(err: DomainError, locale: Locale): string | null {
+  const d = err.details;
+  if (!d) return null;
+  const hasAiDetails =
+    typeof d.aiFailureKind === 'string' ||
+    typeof d.aiCategory === 'string' ||
+    typeof d.rawError === 'string' ||
+    typeof d.attemptsSummary === 'string';
+  if (!hasAiDetails) return null;
+
+  const httpStatus = typeof d.httpStatus === 'number' ? d.httpStatus : null;
+  const providerName = typeof d.providerName === 'string' ? d.providerName : null;
+  const modelId = typeof d.modelId === 'string' ? d.modelId : null;
+  const raw = sanitizeErrorSecrets(
+    typeof d.rawError === 'string'
+      ? d.rawError
+      : typeof d.attemptsSummary === 'string'
+        ? d.attemptsSummary
+        : err.message,
+  ).trim();
+  const target = providerName ? (modelId ? `${providerName}/${modelId}` : providerName) : '';
+
+  if (locale !== 'fa') {
+    const codePart = httpStatus ? `HTTP ${httpStatus}` : '';
+    const prefix = [codePart, target].filter(Boolean).join(' · ');
+    return prefix ? `AI error (${prefix}): ${raw.slice(0, 180)}` : `AI error: ${raw.slice(0, 180)}`;
+  }
+
+  const hint =
+    httpStatusHintFa(httpStatus) ||
+    (d.aiFailureKind === 'no_model_selected'
+      ? 'مدل پیش‌فرض انتخاب نشده است'
+      : d.aiFailureKind === 'no_candidates'
+        ? 'سرویس یا مدل هوش مصنوعی فعالی تنظیم نشده است'
+        : d.aiFailureKind === 'invalid_response'
+          ? 'پاسخ JSON نامعتبر یا ناقص از مدل'
+          : d.aiCategory === 'timeout'
+            ? 'اتمام زمان انتظار (Timeout)'
+            : 'خطا در ارتباط با هوش مصنوعی');
+
+  const parts = [`❌ ${hint}`];
+  if (target) parts.push(`[${target}]`);
+  if (raw && d.aiFailureKind !== 'no_candidates' && d.aiFailureKind !== 'no_model_selected') {
+    parts.push(raw.slice(0, 160));
+  }
+  return parts.join(' — ');
+}
 
 /**
  * Translate DomainError messages into fluent Persian (or English) for Telegram UI popups,
- * notices, and validation prompts — never exposing raw encryption keys or internal secrets.
+ * notices, and validation prompts — preserving exact HTTP/AI error codes while redacting secrets.
  */
 export function localizeDomainError(
   err: DomainError,
@@ -28,11 +107,54 @@ export function localizeDomainError(
     return tr('qa_err_no_linked_group');
   }
 
+  // 2. Structured AI errors -> ALWAYS preserve exact HTTP status & provider/model detail!
+  const aiFormatted = formatStructuredAiError(err, locale);
+  if (aiFormatted) {
+    return aiFormatted;
+  }
+
   if (locale !== 'fa') {
-    return err.message;
+    return sanitizeErrorSecrets(err.message);
   }
 
   return localizeErrorTextToFa(err.message, isSuperAdmin, tr);
+}
+
+/**
+ * Format any unexpected runtime error (AiProviderError, TelegramApiError, network/timeout, Error)
+ * into a concise, actionable, secret-safe message instead of hiding behind generic "internal_error".
+ */
+export function formatUnexpectedErrorForUser(err: unknown, locale: Locale): string {
+  if (err instanceof AiProviderError) {
+    const safe = sanitizeErrorSecrets(err.message).slice(0, 160);
+    if (locale === 'fa') {
+      const hint = httpStatusHintFa(err.httpStatus) || 'خطای سرویس هوش مصنوعی';
+      return `❌ ${hint}: ${safe}`;
+    }
+    return `❌ AI Error${err.httpStatus ? ` (HTTP ${err.httpStatus})` : ''}: ${safe}`;
+  }
+  if (err instanceof TelegramApiError) {
+    const safe = sanitizeErrorSecrets(err.description || err.message).slice(0, 150);
+    return locale === 'fa'
+      ? `❌ خطای تلگرام (${err.code}): ${safe}`
+      : `❌ Telegram API (${err.code}): ${safe}`;
+  }
+  const raw = sanitizeErrorSecrets(err instanceof Error ? err.message : String(err)).trim();
+  if (!raw) {
+    return locale === 'fa' ? '❌ خطای نامشخص رخ داد.' : '❌ An unexpected error occurred.';
+  }
+  if (locale === 'fa') {
+    if (/timeout|timed out|abort/i.test(raw)) {
+      return `⏱ خطای تایم‌اوت اتصال: ${raw.slice(0, 140)}`;
+    }
+    const httpMatch = /\bHTTP\s*(\d{3})\b/i.exec(raw);
+    if (httpMatch) {
+      const code = Number(httpMatch[1]);
+      return `❌ ${httpStatusHintFa(code)}: ${raw.slice(0, 140)}`;
+    }
+    return `❌ خطا: ${raw.slice(0, 160)}`;
+  }
+  return `❌ Error: ${raw.slice(0, 160)}`;
 }
 
 /**
@@ -169,6 +291,10 @@ const EXACT_FA_MAP: ReadonlyArray<[RegExp, string | ((m: RegExpExecArray) => str
     'هیچ ارائه‌دهنده یا مدل هوش مصنوعی فعالی در دسترس نیست. ابتدا یک ارائه‌دهنده اضافه و مدل پیش‌فرض را انتخاب کنید.',
   ],
   [
+    /Could not fetch remote models from [^:]+:\s*(.+)/i,
+    (m) => `دریافت فهرست مدل‌ها ناموفق بود: ${(m[1] ?? '').slice(0, 140)}`,
+  ],
+  [
     /Could not fetch remote models/i,
     'دریافت فهرست مدل‌ها از سرور ارائه‌دهنده ناموفق بود. آدرس Base URL و کلید API را بررسی کنید.',
   ],
@@ -180,8 +306,16 @@ const EXACT_FA_MAP: ReadonlyArray<[RegExp, string | ((m: RegExpExecArray) => str
   [/AI model #(\d+) not found/i, (m) => `مدل هوش مصنوعی شماره ${m[1]} یافت نشد.`],
   [/Model ID must be between/i, 'شناسه مدل باید بین ۱ تا ۱۴۰ کاراکتر باشد.'],
   [
+    /AI(?:\s*\([^)]+\))?\s+returned an invalid structured response:\s*(.+)/i,
+    (m) => `پاسخ JSON مدل نامعتبر بود: ${(m[1] ?? '').slice(0, 140)}`,
+  ],
+  [
     /AI returned an invalid structured response/i,
     'پاسخ مدل هوش مصنوعی ساختار استاندارد نداشت. لطفاً دوباره امتحان کنید یا مدل قوی‌تری انتخاب نمایید.',
+  ],
+  [
+    /All AI providers failed[^:]*:\s*(.+)/i,
+    (m) => `خطای سرویس هوش مصنوعی: ${(m[1] ?? '').slice(0, 150)}`,
   ],
   [
     /All AI providers failed/i,
@@ -263,6 +397,18 @@ function localizeErrorTextToFa(raw: string, isSuperAdmin: boolean, tr?: Translat
     }
   }
 
-  // Generic Persian fallback so raw English technical errors don't confuse Persian users
-  return 'عملیات انجام نشد. لطفاً ورودی‌ها و تنظیمات را بررسی کرده و دوباره تلاش کنید.';
+  const httpMatch = /\bHTTP\s*(\d{3})\b/i.exec(safe);
+  if (httpMatch) {
+    const code = Number(httpMatch[1]);
+    return `${httpStatusHintFa(code)}: ${safe.slice(0, 150)}`;
+  }
+  if (/timeout|timed out|abort/i.test(safe)) {
+    return `اتمام زمان انتظار اتصال (Timeout): ${safe.slice(0, 140)}`;
+  }
+  if (/network error|fetch failed|econnrefused|enotfound/i.test(safe)) {
+    return `خطای شبکه در اتصال به سرور: ${safe.slice(0, 140)}`;
+  }
+
+  // Fallback keeps concise sanitized technical reason so real errors are never hidden
+  return `عملیات انجام نشد (${safe.slice(0, 140)})`;
 }

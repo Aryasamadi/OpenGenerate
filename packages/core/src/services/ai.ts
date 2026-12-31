@@ -91,6 +91,8 @@ export interface AiProviderConnectionTestResult {
   latencyMs: number;
   replyPreview?: string;
   failureCode?: ProviderConnectionFailureCode;
+  httpStatus?: number | null;
+  phase?: 'models' | 'completion';
   error?: string;
 }
 
@@ -110,6 +112,7 @@ export interface AiModelTestResult {
   replyPreview?: string;
   promptTokens?: number;
   completionTokens?: number;
+  httpStatus?: number | null;
   error?: string;
 }
 
@@ -197,9 +200,12 @@ function computeCostMicros(
 function circuitPolicyForError(err: AiProviderError): { threshold: number; cooldownSec: number } {
   switch (err.category) {
     case 'auth':
-      return { threshold: 2, cooldownSec: 600 }; // 10m exclusion on bad credentials
+      return { threshold: 2, cooldownSec: 300 }; // 5m exclusion on bad credentials
     case 'rate_limit':
-      return { threshold: 2, cooldownSec: 120 }; // 2m exclusion on 429
+      return { threshold: 2, cooldownSec: 120 }; // 2m exclusion on 429/402
+    case 'bad_request':
+    case 'not_found':
+      return { threshold: 4, cooldownSec: 45 }; // Avoid locking out other healthy models on one bad model
     default:
       return { threshold: 3, cooldownSec: 60 }; // 1m exclusion on 5xx/timeout/network
   }
@@ -424,7 +430,7 @@ export class AiService {
       nextName = trimmedName;
     }
 
-    const updated = (await this.providers.update(cur.id, {
+    let updated = (await this.providers.update(cur.id, {
       name: nextName,
       adapter: patch.adapter,
       baseUrl,
@@ -436,14 +442,24 @@ export class AiService {
       maxRetries: patch.maxRetries,
     }))!;
 
-    // Invalidate cached remote model catalog if endpoint, adapter, or credentials changed
-    if (
+    // Invalidate cached remote model catalog & auto-reset circuit breaker whenever
+    // endpoint, adapter, credentials, or active status is updated so fixes take effect immediately!
+    const connectionChanged =
       patch.adapter !== undefined ||
       patch.baseUrl !== undefined ||
       patch.apiKey !== undefined ||
-      patch.extraHeaders !== undefined
-    ) {
+      patch.extraHeaders !== undefined;
+    if (connectionChanged) {
       await this.kv.delete(catalogCacheKey(cur.id));
+    }
+    if (connectionChanged || patch.isActive === true) {
+      if (
+        updated.consecutiveFailures > 0 ||
+        updated.circuitOpenUntil !== null ||
+        updated.lastError
+      ) {
+        updated = (await this.providers.resetCircuit(cur.id)) ?? updated;
+      }
     }
 
     await this.audit.record({
@@ -519,10 +535,18 @@ export class AiService {
       }
       return { provider, models: remote, fromCache: false };
     } catch (err) {
+      const aiErr = err instanceof AiProviderError ? err : null;
       const msg = err instanceof Error ? err.message : String(err);
       throw new DomainError(
         'CONFLICT',
         `Could not fetch remote models from ${provider.baseUrl}: ${msg}`,
+        {
+          aiFailureKind: aiErr ? classifyAiFailureCode(aiErr, 'models') : 'connection_failed',
+          aiCategory: aiErr?.category ?? 'network',
+          httpStatus: aiErr?.httpStatus ?? null,
+          providerName: provider.name,
+          rawError: msg,
+        },
       );
     }
   }
@@ -595,8 +619,9 @@ export class AiService {
       modelId: entry.id,
       displayName: entry.displayName,
       contextWindow: entry.contextWindow,
-      maxOutputTokens: entry.maxOutputTokens ?? 2048,
+      maxOutputTokens: entry.maxOutputTokens ?? 4096,
     });
+    await this.providers.resetCircuit(providerId);
     await this.audit.record({
       actorId,
       action: 'ai.model_enabled',
@@ -642,6 +667,7 @@ export class AiService {
       outputCentsPer1m: input.outputCentsPer1m,
       supportsJson: input.supportsJson,
     });
+    await this.providers.resetCircuit(providerId);
     await this.audit.record({
       actorId,
       action: 'ai.model_enabled',
@@ -710,6 +736,7 @@ export class AiService {
       priority: 10,
       isActive: true,
     }))!;
+    const freshProvider = (await this.providers.resetCircuit(provider.id)) ?? provider;
     await this.audit.record({
       actorId,
       action: 'ai.model_set_default',
@@ -717,7 +744,7 @@ export class AiService {
       targetId: String(provider.id),
       details: { modelId: updated.modelId },
     });
-    return { model: updated, provider };
+    return { model: updated, provider: freshProvider };
   }
 
   async deleteModel(actorId: number, modelRowId: number): Promise<AiProvider> {
@@ -740,8 +767,9 @@ export class AiService {
   /**
    * Independent end-to-end provider connectivity check:
    * 1. Probes remote `/models` endpoint (validating URL, TLS/network, API key, and model discovery).
-   * 2. If a default/active model is selected, also executes a tiny completion to verify billing/model support.
-   * Classifies failures cleanly so the UI never displays generic error messages.
+   * 2. If a default/active model is selected, also executes a tiny completion to verify billing/model support
+   *    (even when a proxy restricts/omits `GET /models` with 403/404/405/501!).
+   * Returns exact HTTP status & provider error without tripping long circuit lockouts during manual testing.
    */
   async testProviderConnection(
     actorId: number,
@@ -773,24 +801,22 @@ export class AiService {
           : new AiProviderError('network', err instanceof Error ? err.message : String(err));
     }
 
-    // Immediate auth/network/timeout/rate-limit failure on `/models` when no model can recover it
-    if (
-      modelsProbeError &&
-      (modelsProbeError.category === 'auth' ||
-        modelsProbeError.category === 'network' ||
-        modelsProbeError.category === 'timeout' ||
-        modelsProbeError.category === 'rate_limit' ||
-        !defaultModel)
-    ) {
+    // Some proxies restrict or omit `GET /models` (403/404/405/501) while `POST /chat/completions` works fine.
+    // Only bail out immediately on `/models` when there is no model to test OR on hard network/timeout/401/429.
+    const canStillTestCompletion =
+      defaultModel !== null &&
+      modelsProbeError !== null &&
+      modelsProbeError.category !== 'network' &&
+      modelsProbeError.category !== 'timeout' &&
+      modelsProbeError.category !== 'rate_limit' &&
+      modelsProbeError.httpStatus !== 401;
+
+    if (modelsProbeError && !canStillTestCompletion) {
       const elapsed = Math.max(1, Date.now() - started);
-      const policy = circuitPolicyForError(modelsProbeError);
+      // Record lastError for visibility, but use high threshold so manual testing never locks out the user
       const updated =
-        (await this.providers.recordFailure(
-          provider.id,
-          modelsProbeError.message,
-          policy.threshold,
-          policy.cooldownSec,
-        )) ?? provider;
+        (await this.providers.recordFailure(provider.id, modelsProbeError.message, 99, 60)) ??
+        provider;
       return {
         ok: false,
         provider: updated,
@@ -799,6 +825,8 @@ export class AiService {
         completionTested: false,
         latencyMs: elapsed,
         failureCode: classifyAiFailureCode(modelsProbeError, 'models'),
+        httpStatus: modelsProbeError.httpStatus ?? null,
+        phase: 'models',
         error: modelsProbeError.message,
       };
     }
@@ -816,18 +844,18 @@ export class AiService {
         completionTested: false,
         latencyMs: elapsed,
         failureCode: 'no_model_selected',
+        phase: 'models',
       };
     }
 
-    // Verify live completion on the provider's default model
+    // Verify live completion on the provider's default model (256 tokens + no temperature=0 so reasoning & Gemini 2.5 models succeed!)
     const compStarted = Date.now();
     try {
       const res = await runAdapterCompletion(this.httpFetch, callCtx, {
         model: defaultModel.modelId,
         messages: [{ role: 'user', content: 'Reply with OK.' }],
-        temperature: 0,
-        maxTokens: 16,
-        timeoutMs: Math.min(provider.timeoutMs, 20_000),
+        maxTokens: 256,
+        timeoutMs: Math.min(provider.timeoutMs, 25_000),
       });
       const costMicros = computeCostMicros(
         res.promptTokens,
@@ -860,6 +888,7 @@ export class AiService {
         completionTested: true,
         latencyMs: res.latencyMs,
         replyPreview: res.text.slice(0, 120),
+        phase: 'completion',
       };
     } catch (err) {
       const aiErr =
@@ -867,14 +896,8 @@ export class AiService {
           ? err
           : new AiProviderError('network', err instanceof Error ? err.message : String(err));
       const elapsed = Math.max(1, Date.now() - compStarted);
-      const policy = circuitPolicyForError(aiErr);
       await Promise.all([
-        this.providers.recordFailure(
-          provider.id,
-          aiErr.message,
-          policy.threshold,
-          policy.cooldownSec,
-        ),
+        this.providers.recordFailure(provider.id, aiErr.message, 99, 60),
         this.models.recordOutcome(defaultModel.id, aiErr.message),
         this.usage.record({
           providerId: provider.id,
@@ -896,6 +919,8 @@ export class AiService {
         completionTested: true,
         latencyMs: elapsed,
         failureCode: classifyAiFailureCode(aiErr, 'completion'),
+        httpStatus: aiErr.httpStatus ?? null,
+        phase: 'completion',
         error: aiErr.message,
       };
     }
@@ -962,9 +987,8 @@ export class AiService {
       const res = await runAdapterCompletion(this.httpFetch, callCtx, {
         model: model.modelId,
         messages: [{ role: 'user', content: 'Reply with OK.' }],
-        temperature: 0,
-        maxTokens: 16,
-        timeoutMs: Math.min(provider.timeoutMs, 20_000),
+        maxTokens: 256,
+        timeoutMs: Math.min(provider.timeoutMs, 25_000),
       });
       const costMicros = computeCostMicros(
         res.promptTokens,
@@ -1004,14 +1028,8 @@ export class AiService {
           ? err
           : new AiProviderError('network', err instanceof Error ? err.message : String(err));
       const elapsed = Math.max(1, Date.now() - started);
-      const policy = circuitPolicyForError(aiErr);
       await Promise.all([
-        this.providers.recordFailure(
-          provider.id,
-          aiErr.message,
-          policy.threshold,
-          policy.cooldownSec,
-        ),
+        this.providers.recordFailure(provider.id, aiErr.message, 99, 60),
         this.models.recordOutcome(model.id, aiErr.message),
         this.usage.record({
           providerId: provider.id,
@@ -1030,6 +1048,7 @@ export class AiService {
         provider: freshProvider,
         model,
         latencyMs: elapsed,
+        httpStatus: aiErr.httpStatus ?? null,
         error: aiErr.message,
       };
     }
@@ -1073,6 +1092,48 @@ export class AiService {
     });
 
     if (candidates.length === 0) {
+      let readiness = channel ? await this.inspectChannelAiReadiness(channel.id) : null;
+      if (!readiness) {
+        const now = this.clock.now();
+        const pubActive = await this.providers.listActiveWithSecrets('public', null);
+        if (pubActive.length > 0) {
+          const healthyPub = pubActive.filter(
+            (p) => p.circuitOpenUntil === null || p.circuitOpenUntil <= now,
+          );
+          readiness =
+            healthyPub.length === 0
+              ? {
+                  ready: false,
+                  reason: 'circuit_open',
+                  provider: pubActive[0]!,
+                  lastError: pubActive[0]!.lastError,
+                }
+              : { ready: false, reason: 'no_model', provider: healthyPub[0]! };
+        }
+      }
+      if (readiness?.reason === 'circuit_open' && readiness.provider) {
+        const statusMatch = /\bHTTP\s*(\d{3})\b/i.exec(readiness.lastError ?? '');
+        throw new DomainError(
+          'CONFLICT',
+          `AI provider "${readiness.provider.name}" is temporarily paused after errors: ${readiness.lastError ?? 'repeated failures'}`,
+          {
+            aiFailureKind: 'connection_failed',
+            httpStatus: statusMatch ? Number(statusMatch[1]) : null,
+            providerName: readiness.provider.name,
+            rawError: readiness.lastError ?? 'circuit_open',
+          },
+        );
+      }
+      if (readiness?.reason === 'no_model' && readiness.provider) {
+        throw new DomainError(
+          'CONFLICT',
+          `AI provider "${readiness.provider.name}" has no enabled models. Select a default model first.`,
+          {
+            aiFailureKind: 'no_model_selected',
+            providerName: readiness.provider.name,
+          },
+        );
+      }
       throw new DomainError(
         'CONFLICT',
         'No healthy AI providers/models are currently available. Configure a provider and enable at least one model.',
@@ -1084,6 +1145,7 @@ export class AiService {
     let lastError: AiProviderError | null = null;
     let lastProviderName: string | null = null;
     let lastModelId: string | null = null;
+    const failureSummaries: string[] = [];
 
     for (const cand of candidates) {
       const callCtx = await this.buildAdapterContext(cand.provider);
@@ -1095,15 +1157,17 @@ export class AiService {
         lastModelId = cand.model.modelId;
         const started = Date.now();
         try {
+          // Do not artificially choke legacy 2048-default models below 4096 when caller needs long Persian JSON
+          const effectiveMaxOut =
+            cand.model.maxOutputTokens <= 2048
+              ? Math.max(cand.model.maxOutputTokens, 4096)
+              : cand.model.maxOutputTokens;
           const res = await runAdapterCompletion(this.httpFetch, callCtx, {
             model: cand.model.modelId,
             systemPrompt: opts.systemPrompt,
             messages: opts.messages,
             temperature: opts.temperature,
-            maxTokens: Math.min(
-              opts.maxTokens ?? cand.model.maxOutputTokens,
-              cand.model.maxOutputTokens,
-            ),
+            maxTokens: Math.min(opts.maxTokens ?? effectiveMaxOut, effectiveMaxOut),
             jsonMode: opts.jsonMode && cand.model.supportsJson,
             timeoutMs: cand.provider.timeoutMs,
           });
@@ -1115,7 +1179,7 @@ export class AiService {
             cand.model.outputCentsPer1m,
           );
 
-          await Promise.all([
+          const postTasks: Promise<unknown>[] = [
             this.providers.recordSuccess(cand.provider.id, res.latencyMs),
             this.models.recordOutcome(cand.model.id, null),
             this.usage.record({
@@ -1130,7 +1194,12 @@ export class AiService {
               estimatedCostMicros: costMicros,
               latencyMs: res.latencyMs,
             }),
-          ]);
+          ];
+          // Remember automatically if this model rejected response_format so future calls skip the wasted 400 retry
+          if (res.jsonModeFallback && cand.model.supportsJson) {
+            postTasks.push(this.models.update(cand.model.id, { supportsJson: false }));
+          }
+          await Promise.all(postTasks);
 
           return {
             ...res,
@@ -1175,26 +1244,41 @@ export class AiService {
             }),
           ]);
 
+          const tag = `${cand.provider.name}/${cand.model.modelId}: ${aiErr.message}`;
+          if (!failureSummaries.includes(tag) && failureSummaries.length < 4) {
+            failureSummaries.push(tag);
+          }
+
           this.logger.warn('ai.completion.failed', {
             providerId: cand.provider.id,
             modelId: cand.model.modelId,
             category: aiErr.category,
+            httpStatus: aiErr.httpStatus ?? null,
             attempt,
             maxTries,
             error: aiErr.message,
           });
 
           // Only retry the same provider when the error is transient; otherwise immediately fall back
-          if (!aiErr.retryable || aiErr.category === 'auth' || aiErr.category === 'not_found') {
+          if (
+            !aiErr.retryable ||
+            aiErr.category === 'auth' ||
+            aiErr.category === 'not_found' ||
+            aiErr.category === 'bad_request'
+          ) {
             break;
           }
         }
       }
     }
 
+    const detailMsg =
+      failureSummaries.length > 0
+        ? failureSummaries.join(' | ')
+        : (lastError?.message ?? 'unknown error');
     throw new DomainError(
       'CONFLICT',
-      `All AI providers failed (${attemptsUsed} attempt(s)): ${lastError?.message ?? 'unknown error'}`,
+      `All AI providers failed (${attemptsUsed} attempt(s)): ${detailMsg}`,
       {
         aiFailureKind: lastError
           ? classifyAiFailureCode(lastError, 'completion')
@@ -1204,6 +1288,7 @@ export class AiService {
         providerName: lastProviderName,
         modelId: lastModelId,
         rawError: lastError?.message ?? 'unknown error',
+        attemptsSummary: detailMsg,
       },
     );
   }
@@ -1233,6 +1318,14 @@ export class AiService {
         errorMessage: msg,
       });
 
+      const wasTruncated =
+        first.finishReason === 'length' ||
+        first.finishReason === 'MAX_TOKENS' ||
+        /truncated/i.test(msg);
+      const repairInstruction = wasTruncated
+        ? `Your previous JSON response was cut off before finishing (${msg}). Return a MORE CONCISE, complete, strictly valid JSON object (keep deep_article under 1600 chars) with NO markdown fences or extra text.`
+        : `Your previous response was invalid (${msg}). Return ONLY a strictly valid JSON object with no markdown fences, thinking tags, or extra text.`;
+
       // Automatic repair retry (without charging daily quota twice!)
       const repaired = await this.complete({
         ...opts,
@@ -1240,11 +1333,8 @@ export class AiService {
         jsonMode: true,
         messages: [
           ...opts.messages,
-          { role: 'assistant', content: first.text.slice(0, 2000) },
-          {
-            role: 'user',
-            content: `Your previous response was invalid (${msg}). Return ONLY a strictly valid JSON object with no markdown or extra text.`,
-          },
+          { role: 'assistant', content: first.text.slice(0, 1500) },
+          { role: 'user', content: repairInstruction },
         ],
       });
       try {
@@ -1253,13 +1343,17 @@ export class AiService {
         return { data: validated2, execution: repaired };
       } catch (err2) {
         const msg2 = err2 instanceof Error ? err2.message : String(err2);
-        throw new DomainError('CONFLICT', `AI returned an invalid structured response: ${msg2}`, {
-          aiFailureKind: 'invalid_response',
-          aiCategory: 'invalid_output' as AiErrorCategory,
-          providerName: repaired.providerName,
-          modelId: repaired.model,
-          rawError: msg2,
-        });
+        throw new DomainError(
+          'CONFLICT',
+          `AI (${repaired.providerName}/${repaired.model}) returned an invalid structured response: ${msg2}`,
+          {
+            aiFailureKind: 'invalid_response',
+            aiCategory: 'invalid_output' as AiErrorCategory,
+            providerName: repaired.providerName,
+            modelId: repaired.model,
+            rawError: `${repaired.providerName}/${repaired.model}: ${msg2}`,
+          },
+        );
       }
     }
   }

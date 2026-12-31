@@ -69,17 +69,21 @@ export class PipelineBotHandlers {
         await this.sendTyping(chatId);
         const summary = await this.deps.pipeline.processChannelPending(user.id, channelId, 5);
         const res = await this.deps.pipeline.listChannelPosts(user.id, channelId, 'pending', 1);
+        const errBase = tr('pip_process_done_with_err', {
+          processed: summary.processed,
+          pending: summary.pendingReview,
+          scheduled: summary.scheduled,
+          rejected: summary.rejected,
+          errors: summary.errors,
+        });
+        const errToast = summary.lastError
+          ? `${errBase}\n${summary.lastError.slice(0, 110)}`.slice(0, 195)
+          : errBase;
         return {
           view: renderChannelPostsList(res.channel, 'pending', res.page, res.counts, tr),
           toast:
             summary.errors > 0
-              ? tr('pip_process_done_with_err', {
-                  processed: summary.processed,
-                  pending: summary.pendingReview,
-                  scheduled: summary.scheduled,
-                  rejected: summary.rejected,
-                  errors: summary.errors,
-                })
+              ? errToast
               : tr('pip_process_done_toast', {
                   processed: summary.processed,
                   pending: summary.pendingReview,
@@ -167,11 +171,15 @@ export class PipelineBotHandlers {
         await this.deps.kv?.set(this.diagCacheKey(user.id, channelId), res, DIAG_CACHE_TTL);
 
         const reportView = renderChannelDiagnosticQuickReport(res, tr, { showTech: false });
+        const failedStage = res.stages.find((s) => s.status === 'fail');
+        const failToast = failedStage?.detail
+          ? `❌ ${failedStage.detail.replace(/<[^>]+>/g, '').slice(0, 185)}`
+          : tr('diag_toast_fail');
         const toast = res.ok
           ? res.testMessageId !== null
             ? tr('diag_toast_published')
             : tr('diag_toast_ok')
-          : tr('diag_toast_fail');
+          : failToast;
 
         if (this.deps.api && statusMessageId !== null) {
           try {
@@ -206,9 +214,13 @@ export class PipelineBotHandlers {
           res.testMessageId !== null
             ? tr('diag_live_sent_ok', { msgId: res.testMessageId })
             : undefined;
+        const failedStage = res.stages.find((s) => s.status === 'fail');
+        const failToast = failedStage?.detail
+          ? `❌ ${failedStage.detail.replace(/<[^>]+>/g, '').slice(0, 185)}`
+          : tr('diag_toast_fail');
         return {
           view: renderChannelDiagnosticQuickReport(res, tr, { showTech: false, banner }),
-          toast: res.ok ? tr('diag_toast_published') : tr('diag_toast_fail'),
+          toast: res.ok ? tr('diag_toast_published') : failToast,
           alert: !res.ok,
         };
       }

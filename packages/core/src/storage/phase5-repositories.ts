@@ -429,7 +429,7 @@ export class AiModelRepository {
         input.role ?? 'default',
         input.priority ?? 100,
         input.contextWindow ?? null,
-        input.maxOutputTokens ?? 2048,
+        input.maxOutputTokens ?? 4096,
         input.inputCentsPer1m ?? 0,
         input.outputCentsPer1m ?? 0,
         input.supportsJson === false ? 0 : 1,

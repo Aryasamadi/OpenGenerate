@@ -5,7 +5,7 @@ import type {
   PreCheckoutQuery,
   User as TgUser,
 } from '@grammyjs/types';
-import { localizeDomainError } from '../i18n/error-localizer.js';
+import { formatUnexpectedErrorForUser, localizeDomainError } from '../i18n/error-localizer.js';
 import {
   ALL_MESSAGE_KEYS,
   createTranslator,
@@ -670,7 +670,7 @@ export class BotRouter {
           data,
           error: err instanceof Error ? err.message : String(err),
         });
-        toast = tr('internal_error');
+        toast = formatUnexpectedErrorForUser(err, locale).slice(0, 195);
         alert = true;
       }
     }
@@ -1243,7 +1243,16 @@ export class BotRouter {
         );
         return;
       }
-      throw err;
+      this.ctx.logger.error('dialog.error', {
+        userId: user.id,
+        dialogKind: dialog.kind,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      await this.dialogs.clear(user.id);
+      const userFacing = formatUnexpectedErrorForUser(err, locale);
+      await this.panel.render(user, chatId, renderNotice(escapeHtml(userFacing), tr), {
+        mode: 'fresh',
+      });
     }
   }
 

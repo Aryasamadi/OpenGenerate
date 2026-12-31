@@ -122,16 +122,32 @@ const tgcloudFetch: HttpFetch = async (
   url: string,
   init?: HttpRequestInit,
 ): Promise<HttpResponseLike> => {
-  const res = await sdkFetch(url, {
-    method: init?.method,
-    headers: init?.headers,
-    body: init?.body,
-  });
+  const fetchInit: { method?: string; headers?: Record<string, string>; body?: unknown } = {};
+  if (init?.method) fetchInit.method = init.method;
+  if (init?.headers) fetchInit.headers = init.headers;
+  if (init?.body !== undefined && init.method !== 'GET' && init.method !== 'HEAD') {
+    fetchInit.body = init.body;
+  }
+  const res = await sdkFetch(url, fetchInit);
+  const hdrs = res.headers as
+    | { get?: (name: string) => string | null }
+    | Record<string, string>
+    | undefined;
   return {
     status: res.status,
-    ok: res.ok,
-    url: res.url,
-    headers: { get: (name: string) => res.headers.get(name) },
+    ok: typeof res.ok === 'boolean' ? res.ok : res.status >= 200 && res.status < 300,
+    url: res.url || url,
+    headers: {
+      get: (name: string) => {
+        if (!hdrs) return null;
+        if (typeof hdrs.get === 'function') return hdrs.get(name);
+        const lower = name.toLowerCase();
+        for (const [k, v] of Object.entries(hdrs)) {
+          if (k.toLowerCase() === lower && typeof v === 'string') return v;
+        }
+        return null;
+      },
+    },
     text: () => res.text(),
     json: <T = unknown>() => res.json() as Promise<T>,
     bytes:
