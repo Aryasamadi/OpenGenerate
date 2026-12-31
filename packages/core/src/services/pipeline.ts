@@ -465,10 +465,19 @@ export class PipelineService {
     lastError: string | null;
   }> {
     await this.assertChannelAccess(actorId, channelId);
-    const pending = await this.items.listPendingByChannel(
-      channelId,
-      Math.min(10, Math.max(1, limit)),
-    );
+    const capped = Math.min(10, Math.max(1, limit));
+    let pending = await this.items.listPendingByChannel(channelId, capped);
+    if (pending.length === 0) {
+      // Recover recent items that failed during an earlier AI outage so manual processing can retry them
+      const recovered = await this.items.requeueRecentFailedForChannel(
+        channelId,
+        48 * 3600,
+        capped,
+      );
+      if (recovered > 0) {
+        pending = await this.items.listPendingByChannel(channelId, capped);
+      }
+    }
     let pendingReview = 0;
     let scheduled = 0;
     let rejected = 0;
@@ -1128,7 +1137,9 @@ export class PipelineService {
     const activeSrc = srcPage.items.find((s) => s.isActive) ?? srcPage.items[0];
     if (activeSrc) {
       try {
-        const testRes = await this.sourceService.testSource(actorId, activeSrc.id);
+        const testRes = await this.sourceService.testSource(actorId, activeSrc.id, {
+          maxFullArticleFetches: 1,
+        });
         if (testRes.samples.length > 0) {
           const s = testRes.samples.find((x) => !x.isDuplicate) ?? testRes.samples[0]!;
           sourceName = activeSrc.name;
@@ -1461,7 +1472,9 @@ export class PipelineService {
       const srcStarted = Date.now();
       sourceName = activeSrc.name;
       try {
-        const testRes = await this.sourceService.testSource(actorId, activeSrc.id);
+        const testRes = await this.sourceService.testSource(actorId, activeSrc.id, {
+          maxFullArticleFetches: 1,
+        });
         if (testRes.samples.length > 0) {
           const s = testRes.samples.find((x) => !x.isDuplicate) ?? testRes.samples[0]!;
           sampleItem = {
@@ -1602,8 +1615,10 @@ export class PipelineService {
               systemPrompt: prompt.systemPrompt,
               messages: prompt.messages,
               temperature: 0.4,
-              maxTokens: 4096,
+              maxTokens: 2400,
               enforceQuota: false,
+              maxProviderRetries: 0,
+              timeoutMs: 20_000,
             },
             validateProcessedOutput,
           );
@@ -1925,11 +1940,15 @@ export class PipelineService {
       return { processJobs: 0, publishJobs: 0 };
     }
 
+    // Recover any item whose serverless worker timed out mid-AI so it does not stay stuck for an hour
+    await this.items.resetStuckProcessing(300);
+
     const [pendingItems, duePosts] = await Promise.all([
       this.items.listPendingForProcessing(limit),
       this.posts.listDueForPublish(limit),
     ]);
 
+    const procBucket = Math.floor(this.clock.now() / 600);
     let processJobs = 0;
     for (const item of pendingItems) {
       const id = await this.jobs.enqueue(
@@ -1938,7 +1957,7 @@ export class PipelineService {
         {
           priority: 120,
           maxAttempts: 2,
-          idempotencyKey: `item_proc:${item.id}`,
+          idempotencyKey: `item_proc:${item.id}:${procBucket}`,
           concurrencyKey: `channel:${item.channelId}`,
         },
       );

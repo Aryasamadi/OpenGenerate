@@ -178,13 +178,14 @@ export async function buildTgCloudTarget(
   );
 
   // 6. Flat tasks/ — bounded job pump + due source scheduling + hourly maintenance.
-  //    Isolate scheduling errors so urgent queued jobs (e.g. group Q&A replies) are never blocked.
+  //    Keep BATCH_SIZE=2 so heavy scraping/AI jobs stay well inside Telegram Serverless wall-clock limits
+  //    while immediately chaining another `pump` task whenever more work remains.
   writeFileSync(
     join(tgDir, 'tasks', 'pump.js'),
     [
       "import { tasks } from 'sdk';",
       "import { getApp } from '../lib/runtime.js';",
-      'const BATCH_SIZE = 5;',
+      'const BATCH_SIZE = 2;',
       'export default async function () {',
       '  const app = getApp();',
       '  try { await app.scheduleDueSources(); } catch (e) { app.logger.warn("pump.schedule_sources_failed", { error: String(e) }); }',
@@ -206,7 +207,7 @@ export async function buildTgCloudTarget(
       'export default async function () {',
       '  const app = getApp();',
       '  await app.scheduleMaintenance();',
-      '  await app.tickJobs({ batchSize: 5, leaseSeconds: 90 });',
+      '  await app.tickJobs({ batchSize: 3, leaseSeconds: 90 });',
       '}',
       '',
     ].join('\n'),
@@ -278,7 +279,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
         console.warn(
           '\n⚠️  WARNING: ENCRYPTION_KEY is NOT set in environment or .env!\n' +
             '   Encrypted AI API keys & source credentials will FAIL on Telegram Serverless until you set ENCRYPTION_KEY and rebuild.\n' +
-            '   Run `pnpm keygen`, put ENCRYPTION_KEY=<key> in .env (or env), then re-run `pnpm build:tgcloud && npx tgcloud push`.\n',
+            '   Run `pnpm keygen`, put ENCRYPTION_KEY=<key> in .env, rebuild, then sync/push tgcloud-out.\n',
         );
       } else {
         console.log('  🔐 ENCRYPTION_KEY: configured & validated (AES-256-GCM ready)');

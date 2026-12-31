@@ -164,10 +164,28 @@ export class PipelineBotHandlers {
           }
         };
 
-        const res = await this.deps.pipeline.runChannelDiagnostic(user.id, channelId, {
-          sendTestPost: true,
-          onProgress,
-        });
+        let res: ChannelDiagnosticResult;
+        try {
+          res = await this.deps.pipeline.runChannelDiagnostic(user.id, channelId, {
+            sendTestPost: true,
+            onProgress,
+          });
+        } catch (err) {
+          const errText = err instanceof Error ? err.message : String(err);
+          const safeErr = errText.replace(/<[^>]+>/g, '').slice(0, 260);
+          if (this.deps.api && statusMessageId !== null) {
+            await this.deps.api
+              .call('editMessageText', {
+                chat_id: chatId,
+                message_id: statusMessageId,
+                text: `${tr('diag_title', { title: channelTitle })}\n\n❌ <b>${tr('diag_quick_fail_hdr')}</b>\n<code>${safeErr}</code>`,
+                parse_mode: 'HTML',
+                link_preview_options: { is_disabled: true },
+              })
+              .catch(() => undefined);
+          }
+          throw err;
+        }
         await this.deps.kv?.set(this.diagCacheKey(user.id, channelId), res, DIAG_CACHE_TTL);
 
         const reportView = renderChannelDiagnosticQuickReport(res, tr, { showTech: false });

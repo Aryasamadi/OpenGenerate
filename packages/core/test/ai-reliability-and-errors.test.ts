@@ -398,4 +398,182 @@ describe('AI Infrastructure Reliability, Self-Healing & Exact Error Reporting', 
 
     await db.close();
   });
+
+  it('prevents 14-day scheduler deadlocks on dead source/item jobs, auto-recovers recent failed items, and fails over immediately in diagnostics', async () => {
+    const db = new SqliteDriver(':memory:');
+    const clock = fakeClock();
+    await migrate(db, clock.now());
+
+    let p1Attempts = 0;
+    let articlePageFetches = 0;
+
+    const mockFetch: HttpFetch = async (url) => {
+      if (url === 'https://feed.example.com/rss.xml') {
+        return {
+          status: 200,
+          ok: true,
+          url,
+          headers: { get: () => 'application/xml' },
+          text: async () =>
+            `<rss version="2.0"><channel>
+              <item><guid>g1</guid><title>Article One</title><link>https://feed.example.com/a1</link><description>Short</description></item>
+              <item><guid>g2</guid><title>Article Two</title><link>https://feed.example.com/a2</link><description>Short</description></item>
+              <item><guid>g3</guid><title>Article Three</title><link>https://feed.example.com/a3</link><description>Short</description></item>
+            </channel></rss>`,
+          json: async () => ({}) as never,
+        };
+      }
+      if (url.startsWith('https://feed.example.com/a')) {
+        articlePageFetches++;
+        return {
+          status: 200,
+          ok: true,
+          url,
+          headers: { get: () => 'text/html' },
+          text: async () =>
+            '<html><body><article><p>Full article content here.</p></article></body></html>',
+          json: async () => ({}) as never,
+        };
+      }
+      if (url.includes('broken-p1.example.com')) {
+        p1Attempts++;
+        return jsonRes({ error: { message: 'Temporary 503 overload' } }, 503, url);
+      }
+      if (url.includes('fast-p2.example.com')) {
+        return jsonRes(
+          {
+            model: 'fast-model',
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    title: 'خبر آزمایشی سریع',
+                    body: 'این یک خبر آزمایشی کامل و کوتاه برای بررسی عملکرد سریع تست کانال است.',
+                    deep_article:
+                      '<b>📌 تصویر کلی ماجرا</b>\nگزارش تکمیلی آزمایشی برای نمایش در ربات با جزئیات بیشتر.',
+                    summary: 'خلاصه خبر.',
+                    category: 'فناوری',
+                    hashtags: ['فناوری'],
+                    relevance_score: 90,
+                    is_ad: false,
+                    ad_reason: null,
+                    is_duplicate: false,
+                  }),
+                },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 40, completion_tokens: 60 },
+          },
+          200,
+          url,
+        );
+      }
+      return jsonRes({ error: { message: 'unexpected' } }, 404, url);
+    };
+
+    const app = createApp({
+      db,
+      api: {
+        async call(method, params) {
+          const p = (params ?? {}) as Record<string, unknown>;
+          if (method === 'getMe')
+            return { id: 999, is_bot: true, first_name: 'OG', username: 'og_bot' } as never;
+          if (method === 'getChat')
+            return { id: Number(p.chat_id), type: 'channel', title: 'Auto Chan' } as never;
+          if (method === 'getChatMember') {
+            return (
+              Number(p.user_id) === 999
+                ? { status: 'administrator', can_post_messages: true }
+                : { status: 'creator' }
+            ) as never;
+          }
+          if (method === 'sendMessage') return { message_id: 500 } as never;
+          return true as never;
+        },
+      },
+      fetch: mockFetch,
+      clock,
+      logger: createConsoleLogger('error'),
+      secretBox: SecretBox.fromBase64Key(SecretBox.generateKeyBase64()),
+      superAdminIds: [1],
+    });
+
+    await app.users.upsertFromTelegram({ id: 1, firstName: 'Admin', isBootstrapSuperAdmin: true });
+    const { channel } = await app.channels.registerChannel(1, -100999888);
+    await app.channels.updatePublishingSettings(1, channel.id, { publishMode: 'auto' });
+    const src = await app.sources.createSource(1, channel.id, {
+      name: 'Fast Feed',
+      kind: 'rss',
+      url: 'https://feed.example.com/rss.xml',
+    });
+
+    // Configure P1 (broken 503 with maxRetries=2) and P2 (healthy fallback)
+    await app.ai.createProvider(1, {
+      scope: 'public',
+      name: 'Broken P1',
+      adapter: 'openai_compat',
+      baseUrl: 'https://broken-p1.example.com/v1',
+      apiKey: 'sk-p1',
+      priority: 10,
+      maxRetries: 2,
+      initialModelId: 'slow-model',
+    });
+    await app.ai.createProvider(1, {
+      scope: 'public',
+      name: 'Fast P2',
+      adapter: 'openai_compat',
+      baseUrl: 'https://fast-p2.example.com/v1',
+      apiKey: 'sk-p2',
+      priority: 20,
+      maxRetries: 0,
+      initialModelId: 'fast-model',
+    });
+
+    // 1. Diagnostic caps full-article fetches to 1 AND fails over from P1 after ONLY 1 attempt (maxProviderRetries=0)!
+    const diag = await app.pipeline.runChannelDiagnostic(1, channel.id, { sendTestPost: false });
+    expect(diag.ok).toBe(true);
+    expect(articlePageFetches).toBe(1);
+    expect(p1Attempts).toBe(1);
+
+    // 2. Source poll scheduler recovers after a dead poll job once 5-min bucket advances (no 14-day deadlock!)
+    expect(await app.scheduleDueSources()).toBe(1);
+    const [pollJob] = await app.jobs.claim(1, 60);
+    await app.jobs.fail(pollJob!, 'simulated serverless timeout', null); // dead!
+    // Same 5-min bucket -> deduped; after 5 min -> cleanly re-enqueued!
+    expect(await app.scheduleDueSources()).toBe(0);
+    clock.advance(301);
+    expect(await app.scheduleDueSources()).toBe(1);
+
+    // 3. Stuck 'processing' item is unstuck & re-enqueued automatically after 10-min bucket (no 14-day deadlock!)
+    const { item } = await app.contentItems.insertIfNew({
+      channelId: channel.id,
+      sourceId: src.id,
+      externalId: 'stuck-1',
+      canonicalUrl: 'https://feed.example.com/stuck-1',
+      dedupeHash: 'hash-stuck-1',
+      contentHash: null,
+      title: 'Stuck Story',
+      bodyText: 'Story body for stuck recovery test.',
+      summary: null,
+      author: null,
+      publishedAt: clock.now(),
+      media: [],
+      tags: [],
+    });
+    expect((await app.schedulePipeline()).processJobs).toBe(1);
+    const [procJob] = await app.jobs.claim(1, 60);
+    await app.contentItems.setStatus(item!.id, 'processing');
+    await app.jobs.fail(procJob!, 'simulated worker crash', null);
+    clock.advance(605);
+    expect((await app.schedulePipeline()).processJobs).toBe(1);
+
+    // 4. Recent 'failed' item is auto-recovered when owner runs manual queue processing
+    await app.contentItems.setStatus(item!.id, 'failed');
+    const manualRes = await app.pipeline.processChannelPending(1, channel.id, 5);
+    expect(manualRes.scheduled).toBe(1);
+    expect(manualRes.errors).toBe(0);
+
+    await db.close();
+  });
 });

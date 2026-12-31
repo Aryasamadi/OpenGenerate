@@ -114,7 +114,7 @@ export function buildProcessingPrompt(
 
   const deepArticleRule = cfg.continueReadingEnabled
     ? [
-        '2. `deep_article` (Expanded Bot Report — 2000 to 3600 characters, strictly <= 3900):',
+        '2. `deep_article` (Expanded Bot Report — 1000 to 1800 characters, strictly <= 2400):',
         '   - MUST BE SUBSTANTIALLY RICHER AND DISTINCT from `body` — NEVER repeat `body` verbatim or just pad it with filler!',
         '   - Expand on the full story with clear, categorized sections and comfortable paragraph spacing (`\\n\\n`):',
         '     • <b>📌 تصویر کلی ماجرا</b> (or equivalent in target language): fuller background and context not covered in the short channel summary.',
@@ -160,7 +160,7 @@ export function buildProcessingPrompt(
     '{',
     '  "title": "clear, compelling headline (max 140 chars)",',
     '  "body": "concise yet complete Telegram HTML channel summary (360-680 chars, no CTA/SEO)",',
-    '  "deep_article": "distinct, expanded, categorized Telegram HTML full report (2000-3600 chars, no CTA/SEO)",',
+    '  "deep_article": "distinct, expanded, categorized Telegram HTML full report (1000-1800 chars, no CTA/SEO)",',
     '  "summary": "1-2 sentence factual summary",',
     '  "category": "single short category name",',
     '  "hashtags": ["tag1", "tag2"],',

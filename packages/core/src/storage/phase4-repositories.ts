@@ -567,12 +567,15 @@ export class ContentItemRepository {
 
   /** Recover items orphaned in `processing` state after a crashed serverless/worker run. */
   async resetStuckProcessing(olderThanSeconds = 600): Promise<number> {
-    const cutoff = this.clock.now() - olderThanSeconds;
+    const now = this.clock.now();
+    const cutoff = now - olderThanSeconds;
+    const recentCutoff = now - 48 * 3600;
     const res = await this.db.run(
       `UPDATE content_items
-          SET status = 'failed', updated_at = ?
+          SET status = CASE WHEN discovered_at >= ? THEN 'discovered' ELSE 'failed' END,
+              updated_at = ?
         WHERE status = 'processing' AND updated_at < ?`,
-      [this.clock.now(), cutoff],
+      [recentCutoff, now, cutoff],
     );
     return res.rowsAffected;
   }
@@ -636,6 +639,29 @@ export class ContentItemRepository {
       pageSize,
       totalPages: norm.totalPages,
     };
+  }
+
+  /** Re-queue recent failed items (e.g. after fixing a broken AI provider) so they can be processed. */
+  async requeueRecentFailedForChannel(
+    channelId: number,
+    withinSeconds = 48 * 3600,
+    limit = 10,
+  ): Promise<number> {
+    const now = this.clock.now();
+    const cutoff = now - withinSeconds;
+    const res = await this.db.run(
+      `UPDATE content_items
+          SET status = 'discovered'
+        WHERE id IN (
+              SELECT id FROM content_items
+               WHERE channel_id = ?
+                 AND status = 'failed'
+                 AND discovered_at >= ?
+               ORDER BY COALESCE(published_at, discovered_at) DESC, id DESC
+               LIMIT ?)`,
+      [channelId, cutoff, limit],
+    );
+    return res.rowsAffected;
   }
 
   async pruneStale(olderThanSeconds = 30 * 86_400, limit = 500): Promise<number> {

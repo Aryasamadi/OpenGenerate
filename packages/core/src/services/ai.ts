@@ -134,6 +134,10 @@ export interface AiExecutionOptions {
   maxTokens?: number;
   jsonMode?: boolean;
   enforceQuota?: boolean;
+  /** Optional cap on retries per provider (e.g. 0 during interactive diagnostics for instant failover). */
+  maxProviderRetries?: number;
+  /** Optional per-request HTTP timeout cap in milliseconds. */
+  timeoutMs?: number;
 }
 
 export interface AiExecutionResult extends AiCompletionResult {
@@ -1149,7 +1153,11 @@ export class AiService {
 
     for (const cand of candidates) {
       const callCtx = await this.buildAdapterContext(cand.provider);
-      const maxTries = 1 + Math.max(0, Math.min(3, cand.provider.maxRetries));
+      const effectiveRetries =
+        opts.maxProviderRetries !== undefined
+          ? Math.max(0, Math.min(3, opts.maxProviderRetries))
+          : Math.max(0, Math.min(3, cand.provider.maxRetries));
+      const maxTries = 1 + effectiveRetries;
 
       for (let attempt = 1; attempt <= maxTries; attempt++) {
         attemptsUsed++;
@@ -1162,6 +1170,10 @@ export class AiService {
             cand.model.maxOutputTokens <= 2048
               ? Math.max(cand.model.maxOutputTokens, 4096)
               : cand.model.maxOutputTokens;
+          const effectiveTimeout =
+            opts.timeoutMs !== undefined
+              ? Math.min(cand.provider.timeoutMs, opts.timeoutMs)
+              : cand.provider.timeoutMs;
           const res = await runAdapterCompletion(this.httpFetch, callCtx, {
             model: cand.model.modelId,
             systemPrompt: opts.systemPrompt,
@@ -1169,7 +1181,7 @@ export class AiService {
             temperature: opts.temperature,
             maxTokens: Math.min(opts.maxTokens ?? effectiveMaxOut, effectiveMaxOut),
             jsonMode: opts.jsonMode && cand.model.supportsJson,
-            timeoutMs: cand.provider.timeoutMs,
+            timeoutMs: effectiveTimeout,
           });
 
           const costMicros = computeCostMicros(

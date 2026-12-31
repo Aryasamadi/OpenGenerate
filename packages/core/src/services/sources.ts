@@ -416,10 +416,15 @@ export class SourceService {
    * Perform an end-to-end live fetch & extraction test without writing to `content_items`.
    * Reports HTTP status, latency, discovered vs duplicate counts, warnings, and sample items.
    */
-  async testSource(actorId: number, sourceId: number): Promise<SourceTestResult> {
+  async testSource(
+    actorId: number,
+    sourceId: number,
+    opts?: { maxFullArticleFetches?: number },
+  ): Promise<SourceTestResult> {
     const { source } = await this.getSourceForActor(actorId, sourceId);
     const withSecret = (await this.sources.getByIdWithSecret(source.id))!;
     const creds = await this.decryptCredentials(source.channelId, withSecret.credentialsEnc);
+    const maxFetches = Math.max(0, Math.min(4, opts?.maxFullArticleFetches ?? 4));
 
     const extracted = await fetchAndExtractSource(this.httpFetch, {
       kind: source.kind,
@@ -428,7 +433,7 @@ export class SourceService {
         ...source.config,
         // Keep interactive test-run snappy on both Node & Telegram Serverless
         maxItemsPerPoll: Math.min(source.config.maxItemsPerPoll, 15),
-        maxFullArticleFetches: Math.min(source.config.maxFullArticleFetches, 4),
+        maxFullArticleFetches: Math.min(source.config.maxFullArticleFetches, maxFetches),
       },
       credentials: creds,
       allowPrivateUrls: this.allowPrivateUrls,
@@ -750,6 +755,7 @@ export class SourceService {
     if (!enabled) return 0;
 
     const due = await this.sources.listDueSources(limit);
+    const windowBucket = Math.floor(this.clock.now() / 300);
     let enqueued = 0;
     for (const src of due) {
       const jobId = await this.jobs.enqueue(
@@ -758,7 +764,7 @@ export class SourceService {
         {
           priority: 100,
           maxAttempts: 2,
-          idempotencyKey: `src_poll:${src.id}:${src.nextPollAt}`,
+          idempotencyKey: `src_poll:${src.id}:${src.nextPollAt}:${windowBucket}`,
           concurrencyKey: `channel:${src.channelId}`,
         },
       );
